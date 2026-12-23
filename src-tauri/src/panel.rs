@@ -6,7 +6,7 @@ use std::time::Duration;
 use tauri::WebviewWindow;
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -153,6 +153,21 @@ fn carrying() -> bool {
     unsafe { FindWindowW(windows::core::w!("SysDragImage"), None).is_ok_and(|w| IsWindowVisible(w).as_bool()) }
 }
 
+/// Pencerenin gözle görünen sınırı. Büyütülmüş pencerenin görünmez kenarı yan ekrana taşar.
+unsafe fn seen_bounds(w: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, size_of::<RECT>() as u32)
+        .or_else(|_| GetWindowRect(w, &mut r))
+        .ok()
+        .map(|_| r)
+}
+
+/// Tamamen saydam mı? NVIDIA Overlay gibi uygulamalar ekranı böyle bir pencereyle kaplı tutar.
+unsafe fn see_through(w: HWND) -> bool {
+    let (mut alpha, mut flags) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    GetLayeredWindowAttributes(w, None, Some(&mut alpha), Some(&mut flags)).is_ok() && flags.contains(LWA_ALPHA) && alpha == 0
+}
+
 /// Bu noktada en üstte masaüstü mü duruyor? Tam ekran, büyütülmüş ya da
 /// köşeyi örten herhangi bir pencere varsa hayır.
 fn desktop_at(p: POINT, own: HWND) -> bool {
@@ -160,12 +175,11 @@ fn desktop_at(p: POINT, own: HWND) -> bool {
         let mut next = GetTopWindow(None).ok();
         while let Some(w) = next {
             next = GetWindow(w, GW_HWNDNEXT).ok();
-            let mut r = RECT::default();
-            if w == own || !IsWindowVisible(w).as_bool() || GetWindowRect(w, &mut r).is_err() || !contains(&r, p) {
+            if w == own || !IsWindowVisible(w).as_bool() || !seen_bounds(w).is_some_and(|r| contains(&r, p)) {
                 continue;
             }
             // Tıklamayı geçiren kaplamalar ve başka sanal masaüstündekiler sayılmaz.
-            if GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0 {
+            if GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0 || see_through(w) {
                 continue;
             }
             let mut cloaked = 0u32;
@@ -287,5 +301,18 @@ mod tests {
         assert!(s.in_strip(POINT { x: 3500, y: -20 }), "sürüklerken üst kenarın sağı da açmalı");
         assert!(!s.in_strip(POINT { x: 3300, y: -20 }) && !s.in_strip(POINT { x: 3500, y: 60 }));
         assert!(!s.in_strip(POINT { x: 3840, y: -20 }), "yandaki ekran sayılmaz");
+    }
+
+    /// Açık ekrana bakar; elle çalıştırılır: `cargo test -- --ignored --nocapture ekran`
+    #[test]
+    #[ignore]
+    fn ekran() {
+        unsafe { windows::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        for s in screens() {
+            for (dx, dy) in [(1, 0), (5, 5), (200, 40), (430, 90)] {
+                let p = POINT { x: s.full.right - dx, y: s.full.top + dy };
+                println!("{},{} masaüstü={} şerit={}", p.x, p.y, desktop_at(p, HWND::default()), s.in_strip(p));
+            }
+        }
     }
 }
