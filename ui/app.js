@@ -254,7 +254,8 @@ function endDrag() {
   else for (const c of document.querySelectorAll(".device.over")) c.classList.remove("over");
 }
 addEventListener("dragover", (e) => {
-  if (!hasFiles(e) || dragOut) return;
+  if (dragOut) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; return; }
+  if (!hasFiles(e)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = "copy";
   if (!document.body.classList.contains("dragging")) {
@@ -320,23 +321,19 @@ addEventListener("paste", (e) => {
   hint();
 });
 
-// Gelen dosyayı panelden masaüstüne ya da bir klasöre taşımak.
+// Gelen dosyayı panelden masaüstüne ya da bir klasöre taşımak. Sayfa yalnızca başlatır;
+// dosyayı farenin ucunda Windows taşır (drag.rs), panel de yoldan çekilir.
 let dragOut = false;
 function draggable(li, i) {
   li.draggable = true;
-  li.ondragstart = (e) => {
+  li.ondragstart = async (e) => {
+    e.preventDefault();
+    if (dragOut) return;
     dragOut = true;
-    hold("taşıma", true);
-    const url = `${location.origin}/api/received/${i.id}/file`;
-    e.dataTransfer.effectAllowed = "copy";
-    e.dataTransfer.setData("DownloadURL", `application/octet-stream:${i.name}:${url}`);
-    const t = li.querySelector(".thumb");
-    e.dataTransfer.setDragImage(t, 20, 20);
-    setTimeout(() => li.classList.add("lifted"));
-  };
-  li.ondragend = () => {
+    li.classList.add("lifted");
+    const r = await act(`/api/received/${i.id}/drag`);
+    if (r?.closed) filedrop.close();
     dragOut = false;
-    hold("taşıma", false);
     li.classList.remove("lifted");
   };
 }
@@ -388,31 +385,106 @@ let wanted = location.hash.slice(1) || null; // Dokunulan bildirimin gönderisi
 if (wanted) history.replaceState(null, "", "/");
 const fresh = new Set(); // Sayfa açıkken gelenler
 const failed = new Set();
-let peekUrl = null;
+let peekEnd = null; // Açık önizlemenin temizliği
+const WRITTEN = /\.(txt|md|csv|tsv|json|log|xml|ya?ml|toml|ini|html?|css|jsx?|tsx?|py|rs|c|cpp|h|cs|java|kt|go|php|rb|sql|sh|ps1|bat|lua|luau|srt|vtt)$/i;
+const OFFICE = /\.(docx?|xlsx?|pptx?|rtf)$/i, PLAYED = /\.(mp4|m4v|mov|mp3|m4a|aac|wav)$/i;
+/** Önizlemek için önce inmesi gerekmeyenler: bilgisayardan doğrudan açılır. */
+const direct = (i) => i.text == null && (OFFICE.test(i.name) || PLAYED.test(i.name));
+const viewUrl = (i) => `${i.base}/api/outbox/${i.id}/view`;
+const cannot = (msg) => el("p", { className: "meta", textContent: msg });
+
 function peek(i) {
   fresh.delete(i.id);
   if ($("peek").open) return;
-  const file = ready.get(i.id), kind = i.text != null ? (isLink(i.text) ? "link" : "note") : kindOf(i.name);
-  let view = fileArt(kind);
-  if (i.text != null) view = el("p", { className: "words", textContent: i.text });
-  else if (kind === "image" || kind === "video") {
-    peekUrl = URL.createObjectURL(file);
-    view = kind === "image" ? el("img", { src: peekUrl, alt: "" }) : el("video", { src: peekUrl, controls: true, playsInline: true });
-    view.onerror = () => $("peek-view").replaceChildren(fileArt(kind));
-  }
-  $("peek-view").replaceChildren(view);
+  const file = ready.get(i.id), box = $("peek-view");
+  const kind = i.text != null ? (isLink(i.text) ? "link" : "note") : kindOf(i.name);
+  const src = () => {
+    if (!file) return viewUrl(i);
+    const url = URL.createObjectURL(file);
+    peekEnd = () => URL.revokeObjectURL(url);
+    return url;
+  };
+  const art = (msg) => box.replaceChildren(fileArt(kind), ...(msg ? [cannot(msg)] : []));
+  const office = i.text == null && OFFICE.test(i.name);
+  if (i.text != null) box.replaceChildren(el("p", { className: "words", textContent: i.text }));
+  else if (office) art();
+  else if (kind === "image" || PLAYED.test(i.name)) {
+    const tag = kind === "image" ? "img" : /\.(mp4|m4v|mov)$/i.test(i.name) ? "video" : "audio";
+    const n = el(tag, tag === "img" ? { alt: "" } : { controls: true, playsInline: true, preload: "metadata" });
+    n.onerror = () => art("Bu dosya burada gösterilemedi. Kaydedip açabilirsin.");
+    n.src = src();
+    box.replaceChildren(n);
+  } else if (/\.pdf$/i.test(i.name)) {
+    art("Açılıyor…");
+    showPdf(box, file).catch((e) => $("peek").open && art(e.name === "PasswordException" ? "Bu PDF parolalı. Kaydedip açabilirsin." : "Bu PDF burada gösterilemedi. Kaydedip açabilirsin."));
+  } else if (WRITTEN.test(i.name)) {
+    showWritten(box, file).catch(() => art("Bu dosya burada gösterilemedi. Kaydedip açabilirsin."));
+  } else art("Bu tür burada gösterilemiyor. Kaydedip açabilirsin.");
+  $("peek").classList.toggle("tall", /\.pdf$/i.test(i.name));
   $("peek-name").textContent = i.text != null ? "" : i.name;
   $("peek-meta").textContent = [pretty(i.from), i.text == null && size(i.size)].filter(Boolean).join(" · ");
-  $("peek-save").textContent = i.text == null ? "Kaydet" : isLink(i.text) ? "Aç" : "Kopyala";
-  $("peek-save").onclick = (e) => (i.text == null ? shareItem(i) : isLink(i.text) ? window.open(i.text.trim(), "_blank", "noopener") : copy(i.text, e.currentTarget));
+  const keep = () => { if (ready.has(i.id)) return shareItem(i); $("peek").close(); fetchItem(i); };
+  $("peek-save").textContent = i.text == null && !office ? "Kaydet" : office || isLink(i.text) ? "Aç" : "Kopyala";
+  $("peek-save").onclick = (e) => (office ? window.open(viewUrl(i), "_blank") : i.text == null ? keep() : isLink(i.text) ? window.open(i.text.trim(), "_blank", "noopener") : copy(i.text, e.currentTarget));
+  $("peek-more").hidden = !office;
+  $("peek-more").onclick = keep;
   $("peek").showModal();
+}
+
+async function showWritten(box, file) {
+  const LONG = 300e3, raw = await file.slice(0, LONG).arrayBuffer();
+  let text = new TextDecoder().decode(raw);
+  // Eski Türkçe Windows dosyaları UTF-8 değildir. Kesilen son harf sayılmaz.
+  if (text.slice(0, -1).includes("\ufffd")) text = new TextDecoder("windows-1254").decode(raw);
+  box.replaceChildren(el("pre", { className: "code", textContent: text }));
+  if (file.size > LONG) box.append(cannot("Yalnızca baş tarafı gösteriliyor."));
+}
+
+/** PDF'in bütün sayfaları. Yalnızca ekrana yakın olanlar çizilir, telefonun belleği dolmaz. */
+async function showPdf(box, file) {
+  let ended = false, task = null, near = null;
+  peekEnd = () => { ended = true; near?.disconnect(); task?.destroy(); };
+  const lib = await import("/pdf-4.10.38.mjs");
+  lib.GlobalWorkerOptions.workerSrc = "/pdf.worker-4.10.38.mjs";
+  const data = await file.arrayBuffer();
+  if (ended) return;
+  task = lib.getDocument({ data, isEvalSupported: false });
+  const doc = await task.promise, one = (await doc.getPage(1)).getViewport({ scale: 1 });
+  if (ended) return;
+  const sheets = Array.from({ length: doc.numPages }, (_, n) => {
+    const c = el("canvas", { className: "sheet", ariaLabel: `Sayfa ${n + 1}`, role: "img" });
+    c.style.aspectRatio = `${one.width} / ${one.height}`;
+    return c;
+  });
+  box.replaceChildren(...sheets);
+  const drawing = new Map();
+  const paintSheet = async (c) => {
+    const job = { stop() {} };
+    drawing.set(c, job);
+    const page = await doc.getPage(sheets.indexOf(c) + 1);
+    if (drawing.get(c) !== job) return;
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: (c.clientWidth * Math.min(3, devicePixelRatio)) / base.width });
+    c.style.aspectRatio = `${base.width} / ${base.height}`;
+    c.width = viewport.width; c.height = viewport.height;
+    const r = page.render({ canvasContext: c.getContext("2d"), viewport });
+    job.stop = () => r.cancel();
+    await r.promise;
+  };
+  near = new IntersectionObserver((list) => {
+    for (const { target: c, isIntersecting } of list) {
+      if (isIntersecting && !drawing.has(c)) paintSheet(c).catch(() => {});
+      else if (!isIntersecting && drawing.has(c)) { drawing.get(c).stop(); drawing.delete(c); c.width = c.height = 0; }
+    }
+  }, { root: box, rootMargin: "100% 0px" });
+  sheets.forEach((c) => near.observe(c));
 }
 $("peek-close").onclick = () => $("peek").close();
 $("peek").onclick = (e) => { if (e.target === $("peek")) $("peek").close(); };
 $("peek").onclose = () => {
   $("peek-view").replaceChildren();
-  if (peekUrl) URL.revokeObjectURL(peekUrl);
-  peekUrl = null;
+  peekEnd?.();
+  peekEnd = null;
 };
 
 /** `quiet`: kendiliğinden iniyor; olmazsa düğme kalır, uyarı çıkmaz. */
@@ -445,6 +517,7 @@ async function fetchItem(i, quiet = false) {
   }
   downloading.delete(i.id);
   renderInbox();
+  if (!quiet && ready.has(i.id)) peek(i);
 }
 
 // iOS "Görüntüyü Kaydet" seçeneğini yalnızca doğru türle gösterir.
@@ -525,14 +598,14 @@ function renderInbox() {
     } else if (downloading.has(i.id)) {
       b.push(button(`%${downloading.get(i.id)}`, null, { disabled: true }));
     } else if (ready.has(i.id)) {
-      b.push(button("Kaydet", () => shareItem(i), { className: "pill solid" }));
+      b.push(button("Aç", () => peek(i), { className: "pill solid" }));
     } else {
-      b.push(button("İndir", () => fetchItem(i)));
+      b.push(button("Aç", () => (direct(i) ? peek(i) : fetchItem(i))));
     }
     if (!state.local) b.push(iconButton("trash", "Sil", () => removeItem(i)));
     const li = row(i, meta, b);
     if (state.local && i.text == null) draggable(li, i);
-    if (!state.local && (i.text != null || ready.has(i.id))) for (const c of [".thumb", ".body"]) li.querySelector(c).onclick = () => peek(i);
+    if (!state.local && (i.text != null || ready.has(i.id) || direct(i))) for (const c of [".thumb", ".body"]) li.querySelector(c).onclick = () => peek(i);
     return li;
   }));
 }

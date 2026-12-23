@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod drag;
 mod net;
 mod panel;
 mod push;
@@ -93,12 +94,20 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data = app.path().app_data_dir()?;
     let store = store::Store::open(if has(TRIAL) { data.join("deneme") } else { data })?;
     let first_run = store.read(|d| !d.autostart_done);
+    let main = app.handle().clone();
     let shared: Shared = Arc::new(App {
         net: net::Net::live(),
         store,
         http: reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build()?,
         panel: Default::default(),
         on_receive: Box::new(on_receive),
+        drag_out: Box::new(move |path| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let _ = main.run_on_main_thread(move || {
+                let _ = tx.send(drag::run(&path).map_err(|e| format!("Sürüklenemedi: {}", e.message())));
+            });
+            rx
+        }),
     });
     app.manage(shared.clone());
 

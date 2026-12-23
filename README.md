@@ -35,7 +35,8 @@ Fotoğraflar'dan veya başka bir uygulamadan doğrudan göndermek için Kestirme
 
 - **Paneli aç (bilgisayar):** fareyi masaüstünün sağ üst köşesine götür. Köşeyi bir uygulama örtüyorsa açılmaz. Fare çekilince ya da `Esc` ile kapanır. Tepsi simgesine tıklamak da açar.
 - **Gönder:** dosyayı üst kenarın sağına doğru sürükle, panel kendiliğinden açılır, cihazın üstüne bırak. Vazgeçip dosyayı dışarı çekersen, o dosyayı bırakana kadar yeniden açılmaz. Cihaza tıklayıp dosya seçmek ya da `Ctrl+V` ile yapıştırmak da olur. Yazı göndermek için kutuya yaz, sonra cihazı seç.
-- **Dışarı al:** gelen dosyayı panelden tutup masaüstüne sürükle.
+- **Dışarı al:** gelen dosyayı panelden tutup masaüstüne, bir klasöre ya da başka bir uygulamaya sürükle. Kopyası gelen klasöründe kalır.
+- **Telefonda aç:** gelen dosyanın **Aç** düğmesine dokun. Fotoğraf, video, ses, PDF ve yazı dosyaları kaydetmeden açılır; Word, Excel ve PowerPoint'i iPhone'un kendi göstericisi açar.
 - **Gezgin'den:** dosyaya sağ tık > Gönder > `FileDrop - cihaz`. Windows 11'de Gönder, "Diğer seçenekleri göster"in altındadır.
 - **Bilgisayara gelen** dosya `İndirilenler\FileDrop` klasörüne kaydedilir. Gelen metin panoya kopyalanır.
 - **Telefona gönderilen**, telefon alana kadar gönderen bilgisayarda bekler ve 7 gün sonra silinir. O sırada bilgisayarın açık olması gerekir.
@@ -55,6 +56,7 @@ Klasör gönderilemez, önce zip yapılmalıdır.
 | `src-tauri/src/main.rs` | Tepsi, Windows bildirimleri, başlatma |
 | `ui/island.js` | Bilgisayardaki adanın hareketi: yaylar, su yüzeyi, sahneler |
 | `ui/icons.js` | Cihaz ve dosya çizimleri |
+| `ui/pdf/` | PDF gösterici: pdf.js 4.10.38 (Apache-2.0), değiştirilmeden |
 | `ui/` | Arayüz. Bilgisayar ve telefon aynı dosyaları kullanır, derleme adımı yoktur |
 | `logo/` | Logonun kaynağı. Simgeleri `python logo/make_icons.py` üretir |
 

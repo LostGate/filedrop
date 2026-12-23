@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
+use tokio::sync::oneshot;
 
 pub struct App {
     pub net: Net,
@@ -25,6 +26,8 @@ pub struct App {
     pub panel: Panel,
     /// Bir dosya veya metin geldiğinde çağrılır (bildirim, pano).
     pub on_receive: Box<dyn Fn(&Item, &Settings) + Send + Sync>,
+    /// Dosyayı farenin ucuna verir; bırakılınca sonucu bildirir.
+    pub drag_out: Box<dyn Fn(PathBuf) -> oneshot::Receiver<Result<bool, String>> + Send + Sync>,
 }
 
 pub type Shared = Arc<App>;
@@ -71,6 +74,8 @@ pub fn router(app: Shared) -> Router {
         .route("/icon.svg", get(|| asset("image/svg+xml", include_bytes!("../../ui/icon.svg"))))
         .route("/icon-180.png", get(|| asset("image/png", include_bytes!("../../ui/icon-180.png"))))
         .route("/icon-512.png", get(|| asset("image/png", include_bytes!("../../ui/icon-512.png"))))
+        .route("/pdf-4.10.38.mjs", get(|| library(include_bytes!("../../ui/pdf/pdf-4.10.38.mjs"))))
+        .route("/pdf.worker-4.10.38.mjs", get(|| library(include_bytes!("../../ui/pdf/pdf.worker-4.10.38.mjs"))))
         .route("/api/ping", get(|| async { Json(json!({ "app": "filedrop" })) }))
         .route("/api/state", get(state))
         // Bu bilgisayara gönderim
@@ -82,12 +87,14 @@ pub fn router(app: Shared) -> Router {
         .route("/api/outbox/files", post(outbox_file))
         .route("/api/outbox/text", post(outbox_text))
         .route("/api/outbox/{id}", get(outbox_get).delete(outbox_delete))
+        .route("/api/outbox/{id}/view", get(outbox_view))
         .route("/api/push", get(push_key).post(push_subscribe))
         .route("/api/ring/{device}", post(ring))
         // Yalnızca bu bilgisayar
         .route("/api/received", delete(received_clear))
         .route("/api/received/{id}/open", post(received_open))
         .route("/api/received/{id}/file", get(received_file))
+        .route("/api/received/{id}/drag", post(received_drag))
         .route("/api/folder/open", post(folder_open))
         .route("/api/panel", post(panel))
         .route("/api/settings", post(settings))
@@ -98,6 +105,11 @@ pub fn router(app: Shared) -> Router {
 
 async fn asset(kind: &'static str, body: &'static [u8]) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], body)
+}
+
+/// Adında sürümü yazan, değişmeyen dosya; telefon bir kez indirir.
+async fn library(body: &'static [u8]) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "max-age=31536000, immutable")], body)
 }
 
 /// İsteği kim yapıyor? Bilinmiyorsa hata.
@@ -163,7 +175,7 @@ async fn guard(State(app): State<Shared>, mut req: Request, next: Next) -> Respo
     out.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; connect-src 'self' https://*.ts.net:8474; img-src 'self' blob:; frame-ancestors 'none'",
+            "default-src 'self'; connect-src 'self' https://*.ts.net:8474; img-src 'self' blob:; media-src 'self' blob: https://*.ts.net:8474; frame-ancestors 'none'",
         ),
     );
     res
@@ -414,8 +426,27 @@ async fn outbox_list(State(app): State<Shared>, Extension(caller): Extension<Cal
     Json(json!(items))
 }
 
-/// Dosyayı ek olarak verir; tarayıcı içinde sayfa gibi açılamaz.
-async fn serve(path: &Path, name: &str, kind: Option<&'static str>, req: Request) -> Res<Response> {
+/// Telefonun kendi göstericisiyle açılabilen türler. Betik çalıştırabilen html ve svg bilerek yok.
+fn viewable(name: &str) -> Option<&'static str> {
+    Some(match name.rsplit_once('.')?.1.to_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "wav" => "audio/wav",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "rtf" => "application/rtf",
+        _ => return None,
+    })
+}
+
+/// `inline` değilse ek olarak verilir; tarayıcı içinde sayfa gibi açılamaz.
+async fn serve(path: &Path, name: &str, kind: Option<&'static str>, inline: bool, req: Request) -> Res<Response> {
     let mut res = tower_http::services::ServeFile::new(path).try_call(req).await.map_err(io)?.map(Body::new);
     if res.status() == StatusCode::NOT_FOUND {
         return Err(missing());
@@ -425,7 +456,7 @@ async fn serve(path: &Path, name: &str, kind: Option<&'static str>, req: Request
     if let Some(k) = kind {
         h.insert(header::CONTENT_TYPE, HeaderValue::from_static(k));
     }
-    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{encoded}")) {
+    if let Ok(v) = HeaderValue::from_str(&format!("{}; filename*=UTF-8''{encoded}", if inline { "inline" } else { "attachment" })) {
         h.insert(header::CONTENT_DISPOSITION, v);
     }
     Ok(res)
@@ -437,12 +468,27 @@ async fn outbox_get(
     UrlPath(id): UrlPath<String>,
     req: Request,
 ) -> Res<Response> {
+    outbox_serve(app, caller, id, false, req).await
+}
+
+/// Kaydetmeden bakmak için.
+async fn outbox_view(
+    State(app): State<Shared>,
+    Extension(caller): Extension<Caller>,
+    UrlPath(id): UrlPath<String>,
+    req: Request,
+) -> Res<Response> {
+    outbox_serve(app, caller, id, true, req).await
+}
+
+async fn outbox_serve(app: Shared, caller: Caller, id: String, view: bool, req: Request) -> Res<Response> {
     let it = app
         .store
         .read(|d| d.outbox.iter().find(|i| i.id == id && may_see(&caller, i)).cloned())
         .ok_or_else(missing)?;
     let path = it.path.ok_or_else(missing)?;
-    let res = serve(&path, &it.name, Some("application/octet-stream"), req).await?;
+    let kind = if view { viewable(&it.name).ok_or_else(|| bad("Bu tür burada açılamıyor"))? } else { "application/octet-stream" };
+    let res = serve(&path, &it.name, Some(kind), view, req).await?;
     app.store.write(|d| {
         if let Some(i) = d.outbox.iter_mut().find(|i| i.id == id) {
             i.taken = true;
@@ -523,7 +569,30 @@ async fn received_file(
 ) -> Res<Response> {
     local(&c)?;
     let it = app.store.read(|d| d.received.iter().find(|i| i.id == id).cloned()).ok_or_else(missing)?;
-    serve(&it.path.ok_or_else(missing)?, &it.name, None, req).await
+    serve(&it.path.ok_or_else(missing)?, &it.name, None, false, req).await
+}
+
+/// Sürükleme bitince ya da panel yoldan çekilince yanıtlar.
+async fn received_drag(
+    State(app): State<Shared>,
+    Extension(c): Extension<Caller>,
+    UrlPath(id): UrlPath<String>,
+) -> Res<Json<Value>> {
+    local(&c)?;
+    let it = app.store.read(|d| d.received.iter().find(|i| i.id == id).cloned()).ok_or_else(missing)?;
+    let path = it.path.ok_or_else(missing)?;
+    if !path.exists() {
+        return Err(bad("Dosya artık yerinde değil"));
+    }
+    let closed = app.panel.lock().unwrap().closed.clone();
+    let gone = closed.notified();
+    tokio::select! {
+        r = (app.drag_out)(path) => {
+            let dropped = r.map_err(|_| bad("Sürüklenemedi"))?.map_err(bad)?;
+            Ok(Json(json!({ "dropped": dropped })))
+        }
+        _ = gone => Ok(Json(json!({ "closed": true }))),
+    }
 }
 
 async fn folder_open(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Json<Value>> {
@@ -605,6 +674,11 @@ mod tests {
             http: reqwest::Client::new(),
             panel: Default::default(),
             on_receive: Box::new(move |i, _| s.lock().unwrap().push(i.name.clone())),
+            drag_out: Box::new(|p| {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(Ok(p.exists()));
+                rx
+            }),
         });
         Test { app, dir, seen }
     }
@@ -660,6 +734,12 @@ mod tests {
         let uri = format!("/api/received/{}/file", t.app.store.read(|d| d.received[0].id.clone()));
         assert_eq!(call(&t, here("GET", &uri).body(Body::empty())).await, (StatusCode::OK, b"iki".to_vec()));
         assert_eq!(call(&t, remote("GET", &uri, "100.0.0.2").body(Body::empty())).await.0, 403);
+        // Sürükleyip çıkarmayı da yalnızca bu bilgisayar yapar; dosya yoksa söyler
+        let drag = uri.replace("/file", "/drag");
+        assert_eq!(call(&t, here("POST", &drag).body(Body::empty())).await, (StatusCode::OK, br#"{"dropped":true}"#.to_vec()));
+        assert_eq!(call(&t, remote("POST", &drag, "100.0.0.2").body(Body::empty())).await.0, 403);
+        std::fs::rename(t.dir.join("gelen/not ş (1).txt"), t.dir.join("gelen/x")).unwrap();
+        assert_eq!(call(&t, here("POST", &drag).body(Body::empty())).await.0, 400);
         // Eksik aktarım iz bırakmaz
         let r = remote("POST", "/api/files?name=yarim.bin&size=10", "100.0.0.2").body(Body::from("abc"));
         assert_eq!(call(&t, r).await.0, 400);
@@ -696,6 +776,16 @@ mod tests {
         assert_eq!(call(&t, remote("GET", &uri, "100.0.0.3").body(Body::empty())).await.0, 404);
         assert_eq!(call(&t, remote("GET", &uri, "100.0.0.2").body(Body::empty())).await, (StatusCode::OK, b"%PDF".to_vec()));
         assert_eq!(list("100.0.0.2").await[0]["taken"], true);
+        // Kaydetmeden bakma: yalnızca sahibi, yalnızca zararsız türler
+        for (name, ok) in [("a.docx", 200), ("a.MP4", 200), ("a.html", 400), ("a.svg", 400)] {
+            let r = here("POST", &format!("/api/outbox/files?to=telefon&name={name}")).body(Body::from("x"));
+            assert_eq!(call(&t, r).await.0, 200);
+            let id = t.app.store.read(|d| d.outbox[0].id.clone());
+            let view = format!("/api/outbox/{id}/view");
+            assert_eq!(call(&t, remote("GET", &view, "100.0.0.2").body(Body::empty())).await.0, ok, "{name}");
+            assert_eq!(call(&t, remote("GET", &view, "100.0.0.3").body(Body::empty())).await.0, 404);
+            t.app.store.remove_outbox(|i| i.id == id);
+        }
         // Başkası silemez, sahibi siler; kopya da gider
         call(&t, remote("DELETE", &uri, "100.0.0.3").body(Body::empty())).await;
         assert_eq!(std::fs::read_dir(t.app.store.outbox_dir()).unwrap().count(), 1);

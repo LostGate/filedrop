@@ -1195,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "filedrop"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "arboard",
  "axum",

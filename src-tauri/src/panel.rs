@@ -40,6 +40,8 @@ pub struct Signals {
     pub open: bool,
     /// Panelin görünen yüksekliği.
     pub height: f64,
+    /// Panel kapanınca haber verir.
+    pub closed: std::sync::Arc<tokio::sync::Notify>,
 }
 pub type Panel = Mutex<Signals>;
 
@@ -261,7 +263,11 @@ pub fn watch(window: WebviewWindow, app: Shared) {
                 }
                 Action::Close => {
                     let _ = window.eval("filedrop.close()");
-                    app.panel.lock().unwrap().hold = false;
+                    {
+                        let mut s = app.panel.lock().unwrap();
+                        s.hold = false;
+                        s.closed.notify_waiters();
+                    }
                     on = None;
                     hide_at = Some(std::time::Instant::now() + Duration::from_millis(FADE));
                 }
