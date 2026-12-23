@@ -16,6 +16,8 @@ pub const WIDTH: f64 = 470.0;
 pub const HEIGHT: f64 = 700.0;
 /// Fareyi bekleyen köşe, ölçeklenmemiş piksel.
 const CORNER: f64 = 28.0;
+/// Dosya sürüklerken üst kenarın sağında, panel genişliğinde bir şerit de açar.
+const STRIP: f64 = 110.0;
 const TICK: u32 = 40;
 /// Köşeden geçip gitmek açmasın.
 const DWELL: u32 = 120;
@@ -112,6 +114,9 @@ impl Screen {
         let c = self.px(CORNER);
         p.x < self.full.right && p.x >= self.full.right - c && p.y >= self.full.top && p.y < self.full.top + c
     }
+    fn in_strip(&self, p: POINT) -> bool {
+        p.x < self.full.right && p.x >= self.full.right - self.px(WIDTH) && p.y >= self.full.top && p.y < self.full.top + self.px(STRIP)
+    }
     fn window(&self) -> RECT {
         let (w, h) = (self.px(WIDTH), self.px(HEIGHT).min(self.work.bottom - self.work.top));
         RECT { left: self.work.right - w, top: self.work.top, right: self.work.right, bottom: self.work.top + h }
@@ -140,6 +145,12 @@ fn screens() -> Vec<Screen> {
     }
     out.sort_by_key(|(primary, _)| !primary); // Birincil ekran başta.
     out.into_iter().map(|(_, s)| s).collect()
+}
+
+/// Şu an bir şey sürükleniyor mu? Windows sürüklenen dosyanın resmini bu pencerede
+/// gösterir ve pencere yalnızca sürükleme boyunca vardır.
+fn carrying() -> bool {
+    unsafe { FindWindowW(windows::core::w!("SysDragImage"), None).is_ok_and(|w| IsWindowVisible(w).as_bool()) }
 }
 
 /// Bu noktada en üstte masaüstü mü duruyor? Tam ekran, büyütülmüş ya da
@@ -198,7 +209,8 @@ pub fn watch(window: WebviewWindow, app: Shared) {
                 (s.hold, std::mem::take(&mut s.open), std::mem::take(&mut s.close), s.height)
             };
             let all = screens();
-            let at = all.iter().find(|s| s.in_corner(p)).filter(|_| on.is_some() || desktop_at(p, hwnd)).copied();
+            let drag = carrying();
+            let at = all.iter().find(|s| s.in_corner(p) || drag && s.in_strip(p)).filter(|_| on.is_some() || desktop_at(p, hwnd)).copied();
             let inside = on.is_some_and(|s| {
                 let mut r = s.window();
                 r.bottom = r.bottom.min(r.top + s.px(height + 24.0));
@@ -272,5 +284,8 @@ mod tests {
         assert!(!s.in_corner(POINT { x: 3840, y: -108 }));
         assert!(!s.in_corner(POINT { x: 3700, y: -100 }));
         assert_eq!(s.window().right, 3840);
+        assert!(s.in_strip(POINT { x: 3500, y: -20 }), "sürüklerken üst kenarın sağı da açmalı");
+        assert!(!s.in_strip(POINT { x: 3300, y: -20 }) && !s.in_strip(POINT { x: 3500, y: 60 }));
+        assert!(!s.in_strip(POINT { x: 3840, y: -20 }), "yandaki ekran sayılmaz");
     }
 }
