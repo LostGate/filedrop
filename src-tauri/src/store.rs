@@ -21,7 +21,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let downloads = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
-        Settings { folder: downloads.join("Aktar"), copy_text: true, accent: "#0f6b5c".into() }
+        Settings { folder: downloads.join("Aktar"), copy_text: true, accent: "#0a84ff".into() }
     }
 }
 

@@ -6,85 +6,82 @@
 <title>Aktar</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Aktar">
-<meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#131716" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="icon" href="/icon.svg">
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-  <div>
-    <h1>Aktar</h1>
-    <p id="me"></p>
+<div id="panel">
+  <div id="glass" aria-hidden="true">
+    <div class="frost"></div><div class="lens"></div><div class="tint"></div><div class="shine"></div>
+    <svg width="0" height="0"><filter id="bend" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage id="bend-map" x="0" y="0" preserveAspectRatio="none" result="map"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.2" result="soft"/>
+      <feDisplacementMap in="soft" in2="map" scale="90" xChannelSelector="R" yChannelSelector="G"/>
+    </filter></svg>
   </div>
-  <button id="settings-open" class="quiet" hidden>Ayarlar</button>
-</header>
-
-<main>
-  <p id="alert" role="alert" hidden></p>
-
-  <div id="staged" hidden>
-    <span id="staged-label"></span>
-    <button id="staged-cancel" class="quiet">Vazgeç</button>
-  </div>
-
-  <section aria-label="Cihazlar"><ul id="devices"></ul></section>
-
-  <button id="push-on" hidden>Bir şey gelince bildirim al</button>
-
-  <section>
-    <div class="section-head">
-      <h2 id="inbox-title">Gelenler</h2>
-      <span>
-        <button id="folder-open" class="quiet" hidden>Klasörü aç</button>
-        <button id="clear" class="quiet" hidden>Listeyi temizle</button>
-      </span>
+  <div id="content">
+    <div id="home" class="view">
+      <header>
+        <h1>Aktar</h1>
+        <button id="settings-open" class="round" aria-label="Ayarlar" title="Ayarlar" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg>
+        </button>
+      </header>
+      <p id="notice" role="status" hidden></p>
+      <ul id="devices" aria-label="Cihazlar"></ul>
+      <p id="hint" role="status"></p>
+      <div id="compose">
+        <textarea id="text" rows="1" aria-label="Metin" placeholder="Yazı veya bağlantı gönder"></textarea>
+        <button id="cancel" class="round small" aria-label="Vazgeç" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+        </button>
+      </div>
+      <button id="push-on" class="tinted" hidden>Bir şey gelince bildirim al</button>
+      <div id="lists">
+        <section id="waiting-section" hidden>
+          <div class="head"><h2>Telefonda bekleyenler</h2></div>
+          <ul id="waiting"></ul>
+        </section>
+        <section>
+          <div class="head"><h2>Gelenler</h2><button id="folder-open" class="link" hidden>Klasörü aç</button></div>
+          <ul id="inbox"></ul>
+          <p id="inbox-empty" hidden></p>
+          <button id="clear" class="link" hidden>Listeyi temizle</button>
+        </section>
+      </div>
     </div>
-    <ul id="inbox"></ul>
-    <p id="inbox-empty" class="empty"></p>
-  </section>
 
-  <section id="waiting-section" hidden>
-    <div class="section-head"><h2>Telefonda alınmayı bekleyenler</h2></div>
-    <ul id="waiting"></ul>
-  </section>
-</main>
-
+    <div id="settings" class="view" hidden>
+      <header>
+        <button id="settings-close" class="link back">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>Geri
+        </button>
+        <h2>Ayarlar</h2>
+      </header>
+      <div class="group">
+        <label class="field">Gelen dosyaların klasörü
+          <input id="folder" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="line">Gelen metni panoya kopyala
+          <input id="copy-text" type="checkbox" role="switch">
+        </label>
+      </div>
+      <p id="settings-error" role="alert"></p>
+      <div class="group">
+        <div class="field"><span id="accent-label">Renk</span><div id="accents" role="group" aria-labelledby="accent-label"></div></div>
+      </div>
+      <div class="group" id="address-group">
+        <div class="field">Telefonda açılacak adres<code id="address"></code></div>
+        <button id="address-copy" class="line link">Adresi kopyala</button>
+      </div>
+    </div>
+  </div>
+</div>
 <input id="picker" type="file" multiple hidden>
-
-<dialog id="text-dialog">
-  <form method="dialog">
-    <h2 id="text-title"></h2>
-    <textarea id="text" rows="6" aria-label="Metin" placeholder="Metin veya bağlantı"></textarea>
-    <div class="actions">
-      <button value="cancel" class="quiet" formnovalidate>Vazgeç</button>
-      <button value="ok" class="primary">Gönder</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="settings-dialog">
-  <form id="settings-form">
-    <h2>Ayarlar</h2>
-    <label>Gelen dosyalar buraya kaydedilsin
-      <input name="folder" required spellcheck="false">
-    </label>
-    <label class="row"><input type="checkbox" name="copy_text"> Gelen metni panoya kopyala</label>
-    <label class="row"><input type="color" name="accent"> Vurgu rengi</label>
-    <div id="phone-address">
-      <span>Telefonda açılacak adres</span>
-      <code id="address"></code>
-      <button type="button" id="address-copy" class="quiet">Kopyala</button>
-    </div>
-    <p id="settings-error" role="alert"></p>
-    <div class="actions">
-      <button type="button" id="settings-cancel" class="quiet">Vazgeç</button>
-      <button class="primary">Kaydet</button>
-    </div>
-  </form>
-</dialog>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -33,7 +33,9 @@ Fotoğraflar'dan veya başka bir uygulamadan doğrudan göndermek için Kestirme
 
 ## Kullanım
 
-- **Gönder:** cihaza tıklayıp dosya seç, dosyayı cihazın üstüne bırak ya da `Ctrl+V` ile yapıştır.
+- **Paneli aç (bilgisayar):** fareyi masaüstünün sağ üst köşesine götür. Köşeyi bir uygulama örtüyorsa açılmaz. Fare çekilince ya da `Esc` ile kapanır. Tepsi simgesine tıklamak da açar.
+- **Gönder:** dosyayı köşeye sürükleyip cihazın üstüne bırak, cihaza tıklayıp dosya seç ya da `Ctrl+V` ile yapıştır. Yazı göndermek için kutuya yaz, sonra cihazı seç.
+- **Dışarı al:** gelen dosyayı panelden tutup masaüstüne sürükle.
 - **Gezgin'den:** dosyaya sağ tık > Gönder > `Aktar - cihaz`. Windows 11'de Gönder, "Diğer seçenekleri göster"in altındadır.
 - **Bilgisayara gelen** dosya `İndirilenler\Aktar` klasörüne kaydedilir. Gelen metin panoya kopyalanır.
 - **Telefona gönderilen**, telefon alana kadar gönderen bilgisayarda bekler ve 7 gün sonra silinir. O sırada bilgisayarın açık olması gerekir.
@@ -49,7 +51,8 @@ Klasör gönderilemez, önce zip yapılmalıdır.
 | `src-tauri/src/send.rs` | Gezgin'in Gönder menüsü |
 | `src-tauri/src/push.rs` | iPhone bildirimi |
 | `src-tauri/src/store.rs` | Ayarlar ve listeler |
-| `src-tauri/src/main.rs` | Pencere, tepsi, Windows bildirimleri |
+| `src-tauri/src/panel.rs` | Köşe paneli: ne zaman açılıp kapanacağı, arkasındaki görüntü |
+| `src-tauri/src/main.rs` | Tepsi, Windows bildirimleri, başlatma |
 | `ui/` | Arayüz. Bilgisayar ve telefon aynı dosyaları kullanır, derleme adımı yoktur |
 
 Uygulama yalnızca `127.0.0.1:47474` adresini dinler. Tailscale bunu diğer cihazlara `https://<ad>.ts.net:8474` olarak açar ve isteği hangi cihazın yaptığını bildirir. iPhone bildirimi Apple üzerinden boş gider, içinde dosya adı veya metin olmaz.
@@ -64,6 +67,7 @@ Node, Rust ve Visual Studio Build Tools gerekir.
 npm install
 npm test
 npm run dev      # önce tepsideki kurulu sürümü kapat
+npm run dev -- -- -- --deneme   # diğer cihazlara açılmadan dener
 npm run build    # kurulum dosyası: src-tauri/target/release/bundle/nsis
 ```
 

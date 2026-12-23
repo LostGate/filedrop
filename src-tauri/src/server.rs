@@ -2,6 +2,7 @@
 //! Yalnızca 127.0.0.1'i dinler; dışarıdan gelen her istek `tailscale serve` üzerinden geçer.
 use crate::net::{Device, Net, Tailnet, LOCAL_PORT, PUBLIC_PORT};
 use crate::store::{now, place, safe_name, Item, Settings, Store, Subscription};
+use crate::panel::Panel;
 use crate::{push, send};
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Multipart, Path as UrlPath, Query, Request, State};
@@ -21,6 +22,7 @@ pub struct App {
     pub net: Net,
     pub store: Store,
     pub http: reqwest::Client,
+    pub panel: Panel,
     /// Bir dosya veya metin geldiğinde çağrılır (bildirim, pano).
     pub on_receive: Box<dyn Fn(&Item, &Settings) + Send + Sync>,
 }
@@ -83,7 +85,9 @@ pub fn router(app: Shared) -> Router {
         // Yalnızca bu bilgisayar
         .route("/api/received", delete(received_clear))
         .route("/api/received/{id}/open", post(received_open))
+        .route("/api/received/{id}/file", get(received_file))
         .route("/api/folder/open", post(folder_open))
+        .route("/api/panel", post(panel))
         .route("/api/settings", post(settings))
         .layer(DefaultBodyLimit::disable())
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -157,7 +161,7 @@ async fn guard(State(app): State<Shared>, mut req: Request, next: Next) -> Respo
     out.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; connect-src 'self' https://*.ts.net:8474; img-src 'self' blob:; frame-ancestors 'none'",
+            "default-src 'self'; connect-src 'self' https://*.ts.net:8474; img-src 'self' blob: data:; frame-ancestors 'none'",
         ),
     );
     res
@@ -408,6 +412,23 @@ async fn outbox_list(State(app): State<Shared>, Extension(caller): Extension<Cal
     Json(json!(items))
 }
 
+/// Dosyayı ek olarak verir; tarayıcı içinde sayfa gibi açılamaz.
+async fn serve(path: &Path, name: &str, kind: Option<&'static str>, req: Request) -> Res<Response> {
+    let mut res = tower_http::services::ServeFile::new(path).try_call(req).await.map_err(io)?.map(Body::new);
+    if res.status() == StatusCode::NOT_FOUND {
+        return Err(missing());
+    }
+    let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+', "%20");
+    let h = res.headers_mut();
+    if let Some(k) = kind {
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static(k));
+    }
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{encoded}")) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    Ok(res)
+}
+
 async fn outbox_get(
     State(app): State<Shared>,
     Extension(caller): Extension<Caller>,
@@ -419,16 +440,7 @@ async fn outbox_get(
         .read(|d| d.outbox.iter().find(|i| i.id == id && may_see(&caller, i)).cloned())
         .ok_or_else(missing)?;
     let path = it.path.ok_or_else(missing)?;
-    let mut res = tower_http::services::ServeFile::new(&path).try_call(req).await.map_err(io)?.map(Body::new);
-    if res.status() == StatusCode::NOT_FOUND {
-        return Err(missing());
-    }
-    let encoded: String = url::form_urlencoded::byte_serialize(it.name.as_bytes()).collect::<String>().replace('+', "%20");
-    let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
-    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{encoded}")) {
-        h.insert(header::CONTENT_DISPOSITION, v);
-    }
+    let res = serve(&path, &it.name, Some("application/octet-stream"), req).await?;
     app.store.write(|d| {
         if let Some(i) = d.outbox.iter_mut().find(|i| i.id == id) {
             i.taken = true;
@@ -500,11 +512,40 @@ async fn received_open(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Küçük resim ve panelden masaüstüne sürükleme için.
+async fn received_file(
+    State(app): State<Shared>,
+    Extension(c): Extension<Caller>,
+    UrlPath(id): UrlPath<String>,
+    req: Request,
+) -> Res<Response> {
+    local(&c)?;
+    let it = app.store.read(|d| d.received.iter().find(|i| i.id == id).cloned()).ok_or_else(missing)?;
+    serve(&it.path.ok_or_else(missing)?, &it.name, None, req).await
+}
+
 async fn folder_open(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Json<Value>> {
     local(&c)?;
     let dir = app.store.read(|d| d.settings.folder.clone());
     std::fs::create_dir_all(&dir).map_err(io)?;
     send::open(&dir);
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct PanelBody {
+    hold: Option<bool>,
+    height: Option<f64>,
+    #[serde(default)]
+    close: bool,
+}
+
+async fn panel(State(app): State<Shared>, Extension(c): Extension<Caller>, Json(b): Json<PanelBody>) -> Res<Json<Value>> {
+    local(&c)?;
+    let mut s = app.panel.lock().unwrap();
+    s.hold = b.hold.unwrap_or(s.hold);
+    s.height = b.height.unwrap_or(s.height);
+    s.close |= b.close;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -560,6 +601,7 @@ mod tests {
             }),
             store,
             http: reqwest::Client::new(),
+            panel: Default::default(),
             on_receive: Box::new(move |i, _| s.lock().unwrap().push(i.name.clone())),
         });
         Test { app, dir, seen }
@@ -597,6 +639,8 @@ mod tests {
         // Telefon, bilgisayara özel işlemleri yapamaz
         assert_eq!(call(&t, remote("POST", "/api/folder/open", "100.0.0.2").body(e())).await.0, 403);
         assert_eq!(call(&t, remote("DELETE", "/api/received", "100.0.0.2").body(e())).await.0, 403);
+        let r = remote("POST", "/api/panel", "100.0.0.2").header("content-type", "application/json");
+        assert_eq!(call(&t, r.body(Body::from(r#"{"close":true}"#))).await.0, 403);
     }
 
     #[tokio::test]
@@ -610,6 +654,10 @@ mod tests {
         assert_eq!(read("not ş.txt"), "bir");
         assert_eq!(read("not ş (1).txt"), "iki");
         assert_eq!(t.seen.lock().unwrap().len(), 2);
+        // Gelen dosyayı yalnızca bu bilgisayar geri okuyabilir
+        let uri = format!("/api/received/{}/file", t.app.store.read(|d| d.received[0].id.clone()));
+        assert_eq!(call(&t, here("GET", &uri).body(Body::empty())).await, (StatusCode::OK, b"iki".to_vec()));
+        assert_eq!(call(&t, remote("GET", &uri, "100.0.0.2").body(Body::empty())).await.0, 403);
         // Eksik aktarım iz bırakmaz
         let r = remote("POST", "/api/files?name=yarim.bin&size=10", "100.0.0.2").body(Body::from("abc"));
         assert_eq!(call(&t, r).await.0, 400);

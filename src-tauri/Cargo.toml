@@ -26,6 +26,13 @@ mslnk = "0.1.8"
 p256 = { version = "0.13", features = ["ecdsa"] }
 base64 = "0.22"
 url = "2"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod net;
+mod panel;
 mod push;
 mod send;
 mod server;
@@ -17,6 +18,8 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_winrt_notification::Toast;
 
 const HIDDEN: &str = "--gizli";
+/// Kurmadan denemek için: diğer cihazlara açılmaz, ayrı bir veri klasörü kullanır.
+const TRIAL: &str = "--deneme";
 
 fn toast(title: &str, text: &str, on_click: impl Fn() + Send + 'static) {
     // Kurulu sürüm kendi kimliğiyle, geliştirme sürümü PowerShell kimliğiyle bildirir.
@@ -45,11 +48,7 @@ fn on_receive(item: &Item, settings: &Settings) {
 }
 
 fn show(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    app.state::<Shared>().panel.lock().unwrap().open = true;
 }
 
 fn handle_args(app: &AppHandle, args: &[String]) -> bool {
@@ -89,12 +88,16 @@ async fn keep_published(app: Shared) {
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let store = store::Store::open(app.path().app_data_dir()?)?;
+    let args: Vec<String> = std::env::args().collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let data = app.path().app_data_dir()?;
+    let store = store::Store::open(if has(TRIAL) { data.join("deneme") } else { data })?;
     let first_run = store.read(|d| !d.autostart_done);
     let shared: Shared = Arc::new(App {
         net: net::Net::live(),
         store,
         http: reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build()?,
+        panel: Default::default(),
         on_receive: Box::new(on_receive),
     });
     app.manage(shared.clone());
@@ -107,24 +110,39 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("sunucu durdu: {e}");
         }
     });
-    tauri::async_runtime::spawn(keep_published(shared.clone()));
+    if !has(TRIAL) {
+        tauri::async_runtime::spawn(keep_published(shared.clone()));
+    }
 
     let autostart = app.autolaunch();
     if first_run && !cfg!(debug_assertions) && autostart.enable().is_ok() {
         shared.store.write(|d| d.autostart_done = true);
     }
 
-    let args: Vec<String> = std::env::args().collect();
     let sending = handle_args(app.handle(), &args);
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(send::local_url().parse()?))
+    let greet = !sending && !has(HIDDEN);
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(send::local_url().parse()?))
         .title("Aktar")
-        .inner_size(480.0, 720.0)
-        .min_inner_size(340.0, 480.0)
+        .inner_size(panel::WIDTH, panel::HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
         // Dosya bırakmayı sayfanın kendisi karşılar.
         .disable_drag_drop_handler()
         .on_navigation(|u| u.as_str().starts_with(&send::local_url()))
-        .visible(!sending && !args.iter().any(|a| a == HIDDEN))
+        .visible(false)
+        .on_page_load(move |w, p| {
+            // Sayfa hazır olmadan açılırsa boş görünür.
+            if greet && p.event() == tauri::webview::PageLoadEvent::Finished {
+                w.state::<Shared>().panel.lock().unwrap().open = true;
+            }
+        })
         .build()?;
+    panel::watch(window, shared.clone());
 
     let open = MenuItem::with_id(app, "open", "Aç", true, None::<&str>)?;
     let folder = MenuItem::with_id(app, "folder", "Gelen klasörü", true, None::<&str>)?;
@@ -171,7 +189,7 @@ fn main() {
             // Kapatmak uygulamayı tepside çalışır bırakır.
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
-                let _ = w.hide();
+                w.state::<Shared>().panel.lock().unwrap().close = true;
             }
         })
         .setup(setup)
