@@ -64,7 +64,7 @@ pub fn router(app: Shared) -> Router {
         .route("/", get(|| asset("text/html; charset=utf-8", include_bytes!("../../ui/index.html"))))
         .route("/app.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/app.js"))))
         .route("/icons.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/icons.js"))))
-        .route("/waves.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/waves.js"))))
+        .route("/island.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/island.js"))))
         .route("/style.css", get(|| asset("text/css; charset=utf-8", include_bytes!("../../ui/style.css"))))
         .route("/sw.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/sw.js"))))
         .route("/manifest.json", get(|| asset("application/manifest+json", include_bytes!("../../ui/manifest.json"))))

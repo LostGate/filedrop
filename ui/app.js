@@ -50,46 +50,7 @@ async function api(url, opts = {}) {
 }
 const act = (url, method = "POST") => api(url, { method }).catch((e) => notify(e.message));
 
-/* ---------- Yay ---------- */
-
-/** Yarıda yön değiştirebilen yay: hep o anki değerden ve hızdan devam eder. */
-function spring(onStep, { response = 0.35, damping = 1 } = {}) {
-  let x = 0, v = 0, goal = 0, last = 0, frame = 0;
-  const k = (2 * Math.PI / response) ** 2, c = 4 * Math.PI * damping / response;
-  const tick = (now) => {
-    let dt = Math.min((now - last) / 1000, 0.064);
-    last = now;
-    for (; dt > 0; dt -= 0.004) {
-      const h = Math.min(dt, 0.004);
-      v += (k * (goal - x) - c * v) * h;
-      x += v * h;
-    }
-    const rest = Math.abs(goal - x) < 0.001 && Math.abs(v) < 0.01;
-    if (rest) { x = goal; v = 0; }
-    onStep(x);
-    frame = rest ? 0 : requestAnimationFrame(tick);
-  };
-  return (to) => {
-    goal = to;
-    if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); }
-  };
-}
-
 /* ---------- Köşe paneli ---------- */
-
-// Ada köşede küçük bir hap olarak doğar ve kendi boyuna uzar.
-const PILL = { w: 128, h: 36 };
-const reveal = spring((x) => {
-  const p = $("panel"), s = p.style, k = Math.min(1, Math.max(0, x));
-  if (calm.matches) { s.opacity = k; return; }
-  s.opacity = Math.min(1, Math.max(0, x * 7));
-  s.clipPath = x > 0.995 && x < 1.001 ? "none" : `inset(0 0 ${(1 - x) * (p.offsetHeight - PILL.h)}px ${(1 - x) * (p.offsetWidth - PILL.w)}px round ${18 + 26 * k}px)`;
-  s.transform = `scale(${1 + Math.max(0, x - 1) * 0.55})`;
-  const c = $("content").style, t = Math.min(1, Math.max(0, (x - 0.35) / 0.5));
-  c.opacity = t;
-  c.filter = t === 1 ? "none" : `blur(${((1 - t) * 10).toFixed(1)}px)`;
-  c.transform = `scale(${0.8 + 0.2 * t})`;
-}, { response: 0.42, damping: 0.76 });
 
 const holds = new Set();
 let holding = false;
@@ -106,8 +67,7 @@ function hold(why, on) {
 window.aktar = {
   open() {
     shown = true;
-    reveal(1);
-    Waves.idle(orb);
+    Island.open();
     refresh();
   },
   close() {
@@ -115,17 +75,18 @@ window.aktar = {
     holds.clear();
     holding = false;
     endDrag();
-    Waves.clear();
     document.activeElement?.blur();
-    reveal(0);
+    Island.close();
   },
 };
 if (PANEL) {
   let resized;
-  new ResizeObserver(() => {
+  Island.onheight = (height) => {
     clearTimeout(resized);
-    resized = setTimeout(() => api("/api/panel", { json: { height: $("panel").offsetHeight } }).catch(() => {}), 60);
-  }).observe($("panel"));
+    resized = setTimeout(() => api("/api/panel", { json: { height } }).catch(() => {}), 60);
+  };
+  const watch = new ResizeObserver(() => Island.pose());
+  for (const id of ["under", "settings", "tools", "notice"]) watch.observe($(id));
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (staged || $("text").value) return cancelStage();
@@ -137,34 +98,10 @@ if (PANEL) {
   for (const e of ["focus", "blur"]) addEventListener(e, () => setTimeout(typing));
 }
 
-const boxOf = () => ({ w: $("panel").offsetWidth, h: $("panel").offsetHeight });
-let morph = null;
-/** İçerik ya da durum değişince ada zıplamaz, esneyerek yeni boyuna akar. */
-function flow(from) {
-  if (!PANEL || !shown || calm.matches) return;
-  morph?.cancel();
-  const to = boxOf();
-  if (Math.abs(from.w - to.w) + Math.abs(from.h - to.h) < 2) return;
-  const px = (b) => ({ width: `${b.w}px`, height: `${b.h}px` });
-  morph = $("panel").animate([px(from), px(to)], { duration: 620, easing: getComputedStyle(document.documentElement).getPropertyValue("--pop") });
-}
-/** Adanın hali: "" sakin, "drag" büyür, "busy" toparlanır, "done" bir an genişler. */
-function mode(m) {
-  const p = $("panel");
-  if (!PANEL || (p.dataset.mode ?? "") === m) return;
-  const from = boxOf();
-  p.dataset.mode = m;
-  flow(from);
-}
-const orb = () => { const r = $("orb").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-
 /** İki görünüm arasında geçer. */
 function view(id) {
-  const from = boxOf();
   for (const v of ["home", "settings"]) $(v).hidden = v !== id;
-  Waves.idle(PANEL && id === "home" ? orb : null);
-  if (!calm.matches) $(id).animate([{ opacity: 0, transform: `translateX(${id === "home" ? -24 : 24}px)` }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.2, .9, .25, 1)" });
-  flow(from);
+  if (PANEL) Island.pose();
 }
 
 /* ---------- Gönderme ---------- */
@@ -192,64 +129,62 @@ function upload(d, file, onProgress) {
   });
 }
 
-/** Adanın halini süren işlere göre belirler. */
-function settle() {
-  const all = [...status.values()];
-  mode(document.body.classList.contains("dragging") ? "drag" : all.some((s) => s.busy) ? "busy" : all.some((s) => s.done) ? "done" : "");
-}
 function setStatus(id, s) {
-  const was = status.get(id);
   status.set(id, s);
   renderDevices();
-  const at = () => center(id);
-  settle();
-  hint();
-  if (s.busy) Waves.flow(id, at);
-  else {
-    Waves.stop(id);
-    if (s.done) Waves.finish(at());
-    else if (s.failed) shake(id);
-  }
-  if (!s.busy) setTimeout(() => { if (status.get(id) === s) { status.delete(id); renderDevices(); settle(); hint(); } }, 2600);
+  if (s.failed && !PANEL) shake(id);
+  if (!s.busy) setTimeout(() => { if (status.get(id) === s) { status.delete(id); renderDevices(); } }, 2600);
 }
 
-async function sendFiles(d, files) {
+const titleOf = (files) => (files.length > 1 ? `${files.length} dosya` : files[0].name);
+/** `at` ve `v`: dosyanın bırakıldığı yer ve o andaki hızı. */
+async function sendFiles(d, files, at, v) {
   files = [...files];
   if (!files.length) return;
   if (status.get(d.id)?.busy) return notify(`${pretty(d.name)} için süren aktarım bitince tekrar dene`);
   const total = files.reduce((s, f) => s + f.size, 0) || 1;
-  const began = performance.now();
+  const title = titleOf(files);
   let done = 0, sent = 0;
   const errors = new Map(); // ileti -> dosya sayısı
   let lock = null;
   setStatus(d.id, { busy: true, progress: 0, text: "Gönderiliyor" });
+  if (PANEL) Island.send(d.id, at === "staged" ? null : portrait(files), title, pretty(d.name), at === "staged" ? null : at, v);
+  else fly(files, d.id);
   try { lock = await navigator.wakeLock?.request("screen"); } catch {}
   for (const f of files) {
     const show = (n) => {
       const p = Math.min((done + n) / total, 1);
-      setStatus(d.id, { busy: true, progress: p, text: `%${Math.round(p * 100)}` });
+      const percent = `%${Math.round(p * 100)}`;
+      setStatus(d.id, { busy: true, progress: p, text: percent });
+      if (PANEL) Island.progress(d.id, p, `${pretty(d.name)} · ${percent}`);
     };
     try { await upload(d, f, show); sent++; } catch (e) { errors.set(e.message, (errors.get(e.message) ?? 0) + 1); }
     done += f.size;
     show(0);
   }
   lock?.release().catch(() => {});
-  // Küçük dosya anında gider; hareket yine de anlaşılacak kadar görünsün.
-  if (!errors.size && !calm.matches) await new Promise((r) => setTimeout(r, Math.max(0, 1300 - (performance.now() - began))));
-  setStatus(d.id, errors.size ? { failed: true, text: sent ? `${sent}/${files.length} gitti` : "Gitmedi" } : { done: true, text: d.url ? "Gönderildi" : "Telefonda bekliyor" });
+  const text = errors.size ? (sent ? `${sent}/${files.length} gitti` : "Gitmedi") : d.url ? "Gönderildi" : "Telefonda bekliyor";
+  setStatus(d.id, errors.size ? { failed: true, text } : { done: true, text });
+  if (PANEL) errors.size ? Island.fail(d.id, title, text) : Island.land(d.id, title, text);
   if (errors.size) notify([...errors].map(([m, n]) => (files.length > 1 ? `${n} dosya: ${m}` : m)).join("\n"));
   refresh();
 }
 
 async function sendText(d, text) {
-  Waves.splash(center(d.id));
+  const title = text.trim().split("\n")[0];
+  if (PANEL) {
+    const r = $("text").getBoundingClientRect();
+    Island.send(d.id, fileArt(isLink(text) ? "link" : "note"), title, pretty(d.name), { x: r.left + 24, y: r.top + r.height / 2 });
+  }
   try {
     await api(target(d, "text"), { json: { text, to: d.id } });
     setStatus(d.id, { done: true, text: "Gönderildi" });
+    if (PANEL) Island.land(d.id, title, "Gönderildi");
     if ($("text").value === text) $("text").value = "";
     refresh();
   } catch (e) {
     setStatus(d.id, { failed: true, text: "Gitmedi" });
+    if (PANEL) Island.fail(d.id, title, "Gitmedi");
     notify(e instanceof TypeError ? unreachable(d) : e.message); // Yazı kutuda kalır.
   }
   hint();
@@ -260,35 +195,26 @@ function hint() {
   const what = staged ? (staged.length > 1 ? `${staged.length} dosya` : staged[0].name) : text ? "Yazı" : null;
   document.body.classList.toggle("staging", !!what);
   $("cancel").hidden = !what;
-  // Adada ortadaki yazı süren işi de anlatır.
-  const live = PANEL ? [...status].find(([, s]) => s.busy) ?? [...status].at(-1) : null;
-  $("bar").style.setProperty("--p", live?.[1].busy ? live[1].progress : live?.[1].done ? 1 : 0);
-  $("mid").classList.toggle("left", !!live && state?.devices[0]?.id === live[0]);
-  $("hint").textContent = live ? live[1].text
-    : what ? (PANEL ? "Cihaz seç" : `${what.length > 28 ? `${what.slice(0, 27)}…` : what} hazır, cihaz seç`)
+  $("hint").textContent = what ? (PANEL ? "Cihaz seç" : `${what.length > 28 ? `${what.slice(0, 27)}…` : what} hazır, cihaz seç`)
     : !state ? "" : !state.tailscale ? "Tailscale kapalı"
     : !state.devices.length ? "Tailscale hesabında başka cihaz yok"
-    : PANEL ? "Dosyayı bırak" : "Göndermek için cihaza dokun";
+    : PANEL ? "" : "Göndermek için cihaza dokun";
+  if (PANEL) Island.pose();
 }
-function stage(files) {
+function stage(files, at, v) {
   staged = files;
+  if (PANEL) Island.stage(files && portrait(files), at, v);
   hint();
 }
 function cancelStage() {
-  staged = null;
   $("text").value = "";
-  hint();
+  stage(null);
 }
 $("text").oninput = hint;
 $("cancel").onclick = cancelStage;
 
 const device = (id) => state?.devices.find((d) => d.id === id);
 const cardOf = (id) => document.querySelector(`.device[data-id="${CSS.escape(id)}"]`);
-/** Cihaz görselinin ortası, ekran konumu. */
-function center(id) {
-  const r = cardOf(id)?.getBoundingClientRect();
-  return r ? { x: r.left + r.width / 2, y: r.top + (PANEL ? 46 : 42) } : { x: innerWidth / 2, y: 120 };
-}
 function shake(id) {
   if (!calm.matches) cardOf(id)?.querySelector(".disc").animate([0, -9, 8, -6, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 460, easing: "ease-out" });
 }
@@ -296,9 +222,9 @@ function shake(id) {
 function choose(d) {
   if (staged) {
     const files = staged;
-    stage(null);
-    fly(files, d.id);
-    return sendFiles(d, files);
+    staged = null;
+    hint();
+    return sendFiles(d, files, "staged");
   }
   const text = $("text").value;
   if (text.trim()) return sendText(d, text);
@@ -310,7 +236,6 @@ function choose(d) {
 $("picker").onchange = () => {
   hold("seçici", false);
   if (!picking) return;
-  fly([...$("picker").files], picking.id);
   sendFiles(picking, $("picker").files);
 };
 $("picker").oncancel = () => hold("seçici", false);
@@ -320,39 +245,13 @@ $("picker").oncancel = () => hold("seçici", false);
 const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
 let over = null;
 
-/** Yakındaki cihaz dosyaya doğru uzanır; en yakını hedef olur. */
-function attract(x, y) {
-  let best = null;
-  const cards = [...document.querySelectorAll(".device:not(.off)")].map((c) => {
-    // Çekim öncesi yer: ölçüm kendi hareketinden etkilenmez.
-    const r = c.getBoundingClientRect();
-    const dx = x - (r.left + r.width / 2), dy = y - (r.top + 46);
-    const dist = Math.hypot(dx, dy);
-    if (!best || dist < best.dist) best = { c, dist };
-    return { c, dx, dy, dist };
-  });
-  for (const { c, dx, dy, dist } of cards) {
-    const near = Math.max(0, 1 - dist / 190) * (c === best.c ? 1 : 0.35);
-    const pull = near * Math.min(1, 14 / (dist || 1));
-    c.style.setProperty("--near", near.toFixed(3));
-    c.style.setProperty("--mx", `${(dx * pull).toFixed(1)}px`);
-    c.style.setProperty("--my", `${(dy * pull).toFixed(1)}px`);
-    c.classList.toggle("over", c === best.c && dist < 130);
-  }
-  const aim = best && best.dist < 130 ? best.c.dataset.id : null;
-  if (aim && aim !== over) best.c.querySelector(".disc").animate([{ scale: 1 }, { scale: 1.07 }, { scale: 1 }], { duration: 320, easing: "ease-out" });
-  over = aim;
-  Waves.pull(best ? { ...center(best.c.dataset.id), near: Math.max(0, 1 - best.dist / 240) } : null);
-}
+let trail = null; // Son konum ve hız, piksel/sn
+
 function endDrag() {
-  over = null;
-  Waves.pull(null);
+  over = trail = null;
   document.body.classList.remove("dragging");
-  for (const c of document.querySelectorAll(".device")) {
-    c.classList.remove("over");
-    for (const p of ["--near", "--mx", "--my"]) c.style.removeProperty(p);
-  }
-  settle();
+  if (PANEL) Island.leave();
+  else for (const c of document.querySelectorAll(".device.over")) c.classList.remove("over");
 }
 addEventListener("dragover", (e) => {
   if (!hasFiles(e) || dragOut) return;
@@ -361,10 +260,19 @@ addEventListener("dragover", (e) => {
   if (!document.body.classList.contains("dragging")) {
     document.body.classList.add("dragging");
     if (!$("settings").hidden) view("home");
-    settle();
   }
-  attract(e.clientX, e.clientY);
-  $("hint").textContent = over ? "Şimdi bırak" : "Cihaza yaklaştır";
+  const at = { x: e.clientX, y: e.clientY }, now = performance.now();
+  const dt = trail ? (now - trail.now) / 1000 : 0;
+  if (!trail || dt > 0.008) {
+    const mix = (k) => (dt ? 0.4 * trail.v[k] + 0.6 * (at[k] - trail.at[k]) / dt : 0);
+    trail = { at, now, v: { x: mix("x"), y: mix("y") } };
+  }
+  if (PANEL) over = Island.drag(at);
+  else {
+    const card = e.target.closest?.(".device:not(.off)");
+    over = card?.dataset.id ?? null;
+    for (const c of document.querySelectorAll(".device")) c.classList.toggle("over", c === card);
+  }
 });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) { endDrag(); hint(); } });
 addEventListener("drop", (e) => {
@@ -373,50 +281,35 @@ addEventListener("drop", (e) => {
   const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.());
   const files = [...e.dataTransfer.files].filter((_, i) => !entries[i]?.isDirectory);
   if (files.length < e.dataTransfer.files.length) notify("Klasör gönderilemiyor. Önce zip yap, sonra bırak.");
-  const d = over && device(over);
+  const d = over && device(over), at = { x: e.clientX, y: e.clientY }, v = trail?.v;
+  if (files.length && d) sendFiles(d, files, at, v);
+  else if (files.length) stage(files, at, v);
   endDrag();
   hint();
-  if (!files.length) return;
-  if (!d) return stage(files);
-  fly(files, d.id, { x: e.clientX, y: e.clientY });
-  sendFiles(d, files);
 });
 
-/** Dosyalar bırakıldığı yerden cihazın içine süzülür. */
-function fly(files, id, from) {
-  const card = cardOf(id);
-  if (!files.length || !card || calm.matches) return;
-  const r = card.getBoundingClientRect();
-  const to = center(id);
-  from ??= { x: to.x, y: to.y + 120 };
+/** Dosyanın adadaki görüntüsü: fotoğrafsa kendisi, değilse türü. */
+function portrait(files) {
   const top = files[0];
-  const face = el("i", {}, fileArt(kindOf(top.name)));
-  let url = null;
+  const box = el("div", { className: files.length > 1 ? "stack" : "" });
   if (isImage(top.name) && top.size < 20e6) {
-    url = URL.createObjectURL(top);
-    face.style.backgroundImage = `url("${url}")`;
-    face.className = "photo";
-    face.replaceChildren();
-  }
-  const n = el("div", { className: "fly" }, ...(files.length > 2 ? [el("i", {}, fileArt(kindOf(files[2].name)))] : []), ...(files.length > 1 ? [el("i", {}, fileArt(kindOf(files[1].name)))] : []), face);
+    const url = URL.createObjectURL(top);
+    const img = el("img", { src: url, alt: "" });
+    img.onload = img.onerror = (e) => { URL.revokeObjectURL(url); if (e.type === "error") img.replaceWith(fileArt(kindOf(top.name))); };
+    box.append(img);
+  } else box.append(fileArt(kindOf(top.name)));
+  return box;
+}
+
+/** Telefonda dosya cihazın içine gider. */
+function fly(files, id) {
+  const r = cardOf(id)?.getBoundingClientRect();
+  if (!r || calm.matches) return;
+  const n = el("div", { className: "fly" }, portrait(files));
   document.body.append(n);
-  let landed = false;
-  const move = spring((t) => {
-    const lift = Math.sin(Math.min(t, 1) * Math.PI) * -26; // Hafif bir kavis
-    const s = 1 - 0.72 * t;
-    n.style.transform = `translate(${from.x + (to.x - from.x) * t - 28}px, ${from.y + (to.y - from.y) * t + lift - 28}px) scale(${s})`;
-    n.style.opacity = Math.min(1, (1 - t) * 5);
-    if (t > 0.86 && !landed) {
-      landed = true;
-      Waves.splash(to);
-      card.classList.remove("gulp");
-      void card.offsetWidth;
-      card.classList.add("gulp");
-      setTimeout(() => card.classList.remove("gulp"), 600);
-    }
-    if (t === 1) { n.remove(); if (url) URL.revokeObjectURL(url); }
-  }, { response: 0.42 });
-  move(1);
+  const x = r.left + r.width / 2 - 24, y = r.top + 18;
+  n.animate([{ transform: `translate(${x}px, ${y + 96}px)`, opacity: 1 }, { opacity: 1, offset: 0.7 }, { transform: `translate(${x}px, ${y}px) scale(.4)`, opacity: 0 }],
+    { duration: 420, easing: "cubic-bezier(.77, 0, .175, 1)" }).onfinish = () => n.remove();
 }
 
 addEventListener("paste", (e) => {
@@ -535,7 +428,13 @@ function row(i, meta, buttons) {
   return li;
 }
 
-$("folder-open").append(sign("folder"));
+if (PANEL) {
+  $("folder-open").className = "link";
+  $("folder-open").textContent = "Klasörü aç";
+  const head = $("folder-open").closest(".head");
+  $("lists").firstElementChild.append(el("div", { className: "foot" }, $("folder-open"), $("clear")));
+  head.remove();
+} else $("folder-open").append(sign("folder"));
 let inbox = [];
 const drawn = {};
 /** Değişmeyen listeyi yeniden çizmez; tıklama, odak ve sürükleme kaybolmaz. */
@@ -579,13 +478,12 @@ function renderDevices() {
   const ids = state.devices.map((d) => d.id).join();
   if (list.dataset.ids !== ids) {
     list.dataset.ids = ids;
-    list.replaceChildren(...state.devices.map((d, n) => {
+    list.replaceChildren(...state.devices.map((d) => {
       const li = el("li", { className: "device" },
         el("button", { className: "pick", onclick: () => choose(device(d.id)) },
           el("span", { className: "disc" }, markup(RING, 100, "ring"), el("span", { className: "face" }, deviceArt(d)), el("span", { className: "ok" }, sign("check", 48))),
           el("strong", { textContent: pretty(d.name), title: d.name }), el("span", { className: "meta" })));
       li.dataset.id = d.id;
-      li.style.setProperty("--n", n);
       return li;
     }));
   }
@@ -598,8 +496,9 @@ function renderDevices() {
     li.classList.toggle("done", !!s?.done);
     li.style.setProperty("--p", s?.progress ?? 0);
     li.querySelector("button").disabled = off;
-    li.querySelector(".meta").textContent = s?.text ?? (off ? "Çevrimdışı" : "");
+    li.querySelector(".meta").textContent = (PANEL ? null : s?.text) ?? (off ? "Çevrimdışı" : "");
   });
+  if (PANEL) Island.devices(state.devices, cardOf);
 }
 
 /* ---------- Durum ---------- */
@@ -634,6 +533,7 @@ function paint(accent) {
   const root = document.documentElement.style;
   root.setProperty("--accent", accent);
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
+  if (PANEL) Water.tint([r, g, b]);
   root.setProperty("--on-accent", r * 0.299 + g * 0.587 + b * 0.114 > 175 ? "#1d1d1f" : "#fff");
 }
 
@@ -644,7 +544,6 @@ async function refresh() {
   try {
     state = await api("/api/state");
     paint(state.accent);
-    const from = boxOf();
     for (const id of ["settings-open", "folder-open", "more"]) $(id).hidden = !state.local;
     renderDevices();
     if (!document.body.classList.contains("dragging")) hint();
@@ -653,7 +552,7 @@ async function refresh() {
       inbox = state.received;
       renderInbox();
       const from = fresh && state.devices.find((d) => d.name === fresh.from);
-      if (from) Waves.arrive(center(from.id));
+      if (from && PANEL) Island.arrive(from.id);
     } else {
       await collect();
     }
@@ -664,7 +563,7 @@ async function refresh() {
     $("badge").hidden = $("badge").textContent === "0";
     draw("waiting", waiting, () => waiting.map((i) =>
       row({ ...i, peerId: i.peer }, `${pretty(device(i.peer)?.name ?? "telefon")} · ${i.taken ? "alındı" : "bekliyor"}`, [iconButton(i.taken ? "trash" : "undo", i.taken ? "Listeden kaldır" : "Geri al", () => removeItem(i))])));
-    if (!first) flow(from);
+    if (PANEL) Island.pose();
     first = false;
     setupPush();
   } catch (e) {
@@ -675,10 +574,10 @@ async function refresh() {
 }
 
 $("more").onclick = () => {
-  const from = boxOf();
   const all = $("lists").classList.toggle("all");
+  if (!all) $("lists").scrollTop = 0;
   $("more").setAttribute("aria-expanded", all);
-  flow(from);
+  Island.pose();
 };
 $("clear").onclick = () => act("/api/received", "DELETE").then(refresh);
 $("folder-open").onclick = () => act("/api/folder/open");
@@ -693,18 +592,11 @@ function renderSettings() {
   $("address").textContent = state.address ?? "";
   $("address-group").hidden = !state.address;
   $("settings-error").textContent = "";
-  renderLooks();
   $("accents").replaceChildren(...Object.entries(ACCENTS).map(([name, c]) => {
     const b = el("button", { title: name, ariaLabel: name, ariaPressed: String(c === state.settings.accent), onclick: () => save({ accent: c }) });
     b.style.setProperty("--c", c);
     return b;
   }));
-}
-function renderLooks() {
-  $("looks").replaceChildren(...Object.entries(LOOKS).map(([k, name]) => el("button", {
-    title: name, ariaLabel: name, ariaPressed: String(k === look),
-    onclick: () => { setLook(k); renderLooks(); $("devices").dataset.ids = ""; renderDevices(); },
-  }, deviceArt({ phone: true, name: "" }, k), deviceArt({ name: "laptop" }, k))));
 }
 /** Her değişiklik anında kaydedilir. */
 async function save(change) {

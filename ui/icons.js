@@ -2,14 +2,6 @@
 /* Bütün görseller burada: cihaz çizimleri, dosya simgeleri ve düğme işaretleri. */
 
 const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<linearGradient id="i-titan" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f4f5f7"/><stop offset=".3" stop-color="#8d929c"/><stop offset=".55" stop-color="#d5d8de"/><stop offset="1" stop-color="#70757f"/></linearGradient>
-<linearGradient id="i-titan2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e3e5ea"/><stop offset="1" stop-color="#7e838d"/></linearGradient>
-<linearGradient id="i-glass" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#3a4152"/><stop offset=".6" stop-color="#161a24"/><stop offset="1" stop-color="#0c0e14"/></linearGradient>
-<linearGradient id="i-white" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#c9ced8"/></linearGradient>
-<linearGradient id="i-sky2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7fdcff"/><stop offset="1" stop-color="#2d9bff"/></linearGradient>
-<linearGradient id="i-violet" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#c3a6ff"/><stop offset="1" stop-color="#8259ff"/></linearGradient>
-<linearGradient id="i-peach" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd27a"/><stop offset="1" stop-color="#ff9a3d"/></linearGradient>
-<linearGradient id="i-neon" gradientUnits="userSpaceOnUse" x1="4" y1="4" x2="52" y2="52"><stop stop-color="#8ff0ff"/><stop offset=".5" stop-color="#4b9dff"/><stop offset="1" stop-color="#b07bff"/></linearGradient>
 <linearGradient id="i-page" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e8ecf2"/></linearGradient>
 <linearGradient id="i-fold" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#fff"/><stop offset="1" stop-color="#c3cad6"/></linearGradient>
 <linearGradient id="i-sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5cc2ff"/><stop offset="1" stop-color="#c9f0ff"/></linearGradient>
@@ -21,45 +13,18 @@ const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="t
 </defs></svg>`;
 document.body.insertAdjacentHTML("afterbegin", DEFS);
 
-/* Cihaz simgeleri: dört takım, Ayarlar'dan seçilir. */
+/* Cihazlar önden, düz. Ekran üç katman: kapalı, açık (.lit) ve gönderirken alttan dolan (.level). */
+const screen = (x, y, w, h, r, id) => `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/></clipPath><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="#15161a"/>
+  <g clip-path="url(#${id})"><g class="lit"><rect class="paper" x="${x}" y="${y}" width="${w}" height="${h}"/><circle class="hill" cx="${x + w * 0.9}" cy="${y + h * 1.12}" r="${Math.max(w, h) * 0.62}"/></g><rect class="level" x="${x}" y="${y}" width="${w}" height="${h}"/></g>`;
+const checkOn = (x, y, s) => `<path class="tick" pathLength="1" d="M${x - 4.6 * s} ${y + 0.3 * s}l${3.2 * s} ${3.3 * s} ${6.2 * s}-${7 * s}"/>`;
 const DEVICES = {
-  // Siyah cam ve titanyum çerçeve
-  titan: {
-    phone: `<rect x="14.800" y="2" width="26.400" height="52" rx="8" fill="url(#i-titan)"/><rect x="16.300" y="3.500" width="23.400" height="49" rx="6.600" fill="#000"/><rect x="17.100" y="4.300" width="21.800" height="47.400" rx="5.900" fill="url(#i-glass)"/>
-      <path fill="#fff" opacity=".1" d="M23 4.300h9.900a5.900 5.900 0 0 1 4.400 1.900L17.100 36V10.200A5.900 5.900 0 0 1 23 4.300z"/><rect x="24" y="6.800" width="8" height="2.500" rx="1.250" fill="#000"/><rect x="24" y="48.600" width="8" height="1.100" rx=".55" fill="#fff" opacity=".85"/>`,
-    laptop: `<rect x="8" y="9" width="40" height="29" rx="4" fill="url(#i-titan)"/><rect x="9.300" y="10.300" width="37.400" height="27.700" rx="2.900" fill="#000"/><rect x="10.200" y="11.200" width="35.600" height="24.600" rx="2.100" fill="url(#i-glass)"/><path fill="#fff" opacity=".1" d="M12.300 11.200h24L16 35.800h-3.700a2.100 2.100 0 0 1-2.100-2.100V13.300a2.100 2.100 0 0 1 2.100-2.100z"/>
-      <path fill="url(#i-titan2)" d="M2.500 38h51v1.600a4 4 0 0 1-4 4h-43a4 4 0 0 1-4-4z"/><path fill="#5d626c" d="M23 38h10a1.800 1.800 0 0 1-1.800 1.800h-6.400A1.800 1.800 0 0 1 23 38z"/>`,
-    desktop: `<path fill="url(#i-titan2)" d="M23 39h10l1.200 8H21.800z"/><rect x="17.500" y="46.200" width="21" height="2.800" rx="1.400" fill="url(#i-titan)"/><rect x="4" y="7" width="48" height="33" rx="4.200" fill="url(#i-titan)"/><rect x="5.300" y="8.300" width="45.400" height="30.400" rx="3" fill="#000"/><rect x="6.200" y="9.200" width="43.600" height="28.600" rx="2.200" fill="url(#i-glass)"/><path fill="#fff" opacity=".1" d="M8.400 9.200h27L12 37.800H8.400a2.200 2.200 0 0 1-2.200-2.200V11.400a2.200 2.200 0 0 1 2.200-2.200z"/>`,
-  },
-  // Apple'ın sistem simgeleri gibi dolu, beyaz
-  dolu: {
-    phone: `<path fill="url(#i-white)" fill-rule="evenodd" d="M22.500 4h11a6.500 6.500 0 0 1 6.500 6.500v35a6.500 6.500 0 0 1-6.500 6.500h-11a6.500 6.500 0 0 1-6.500-6.500v-35A6.500 6.500 0 0 1 22.500 4zM25.300 7.600a1.500 1.500 0 0 0 0 3h5.400a1.500 1.500 0 0 0 0-3zM24.500 46.600a.9.900 0 0 0 0 1.800h7a.9.900 0 0 0 0-1.800z"/>`,
-    laptop: `<rect x="9" y="11" width="38" height="25.500" rx="4.600" fill="url(#i-white)"/><path fill="url(#i-white)" d="M4.200 39h15.600c.5 0 .9.200 1.200.6.400.6 1 .9 1.700.9h10.600c.7 0 1.300-.3 1.700-.9.300-.4.700-.6 1.200-.6h15.600a1.700 1.700 0 0 1 1.700 1.900 4.600 4.600 0 0 1-4.600 4.100H7.100a4.600 4.600 0 0 1-4.600-4.100A1.700 1.700 0 0 1 4.200 39z"/>`,
-    desktop: `<rect x="5" y="8" width="46" height="30.500" rx="5" fill="url(#i-white)"/><path fill="url(#i-white)" d="M24 41h8l.8 4.500h3.700a1.700 1.700 0 0 1 0 3.400h-17a1.700 1.700 0 0 1 0-3.400h3.700z"/>`,
-  },
-  // Renkli, yumuşak, oyuncak gibi
-  seker: {
-    phone: `<rect x="14" y="3" width="28" height="50" rx="9" fill="url(#i-sky2)"/><rect x="17.600" y="6.600" width="20.800" height="42.800" rx="5.600" fill="#fff" opacity=".94"/><circle cx="28" cy="25.500" r="1.500" fill="none"/><circle cx="24" cy="26" r="1.700" fill="#23539b"/><circle cx="32" cy="26" r="1.700" fill="#23539b"/><path fill="none" stroke="#23539b" stroke-width="1.900" stroke-linecap="round" d="M25.300 30.500c1.500 1.500 3.900 1.500 5.400 0"/><circle cx="21.400" cy="30" r="1.800" fill="#ff9db5" opacity=".7"/><circle cx="34.600" cy="30" r="1.800" fill="#ff9db5" opacity=".7"/>`,
-    laptop: `<rect x="7.500" y="8" width="41" height="30" rx="7" fill="url(#i-violet)"/><rect x="11.200" y="11.700" width="33.600" height="22.800" rx="4" fill="#fff" opacity=".94"/><circle cx="23.500" cy="21.500" r="1.800" fill="#4c3aa8"/><circle cx="32.500" cy="21.500" r="1.800" fill="#4c3aa8"/><path fill="none" stroke="#4c3aa8" stroke-width="1.900" stroke-linecap="round" d="M25.200 26.300c1.600 1.500 4 1.500 5.600 0"/><circle cx="20.300" cy="25.700" r="1.900" fill="#ff9db5" opacity=".7"/><circle cx="35.700" cy="25.700" r="1.900" fill="#ff9db5" opacity=".7"/><rect x="2.500" y="38.500" width="51" height="6.500" rx="3.250" fill="url(#i-violet)"/>`,
-    desktop: `<rect x="23" y="38" width="10" height="9" fill="#ffab3d"/><rect x="16.500" y="45" width="23" height="4.600" rx="2.300" fill="url(#i-peach)"/><rect x="4" y="6" width="48" height="34" rx="7" fill="url(#i-peach)"/><rect x="7.700" y="9.700" width="40.600" height="26.600" rx="4" fill="#fff" opacity=".94"/><circle cx="23" cy="21.500" r="1.900" fill="#9a4a12"/><circle cx="33" cy="21.500" r="1.900" fill="#9a4a12"/><path fill="none" stroke="#9a4a12" stroke-width="2" stroke-linecap="round" d="M25 26.500c1.700 1.600 4.300 1.600 6 0"/>`,
-  },
-  // Işıklı ince çizgi
-  neon: {
-    phone: `<g fill="none" stroke="url(#i-neon)" stroke-linecap="round"><rect x="16" y="4" width="24" height="48" rx="7.500" stroke-width="2.600" fill="#4fc3ff" fill-opacity=".13"/><path stroke-width="2.600" d="M25.500 9.500h5M25 46.800h6"/></g>`,
-    laptop: `<g fill="none" stroke="url(#i-neon)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.600"><rect x="9.500" y="10.500" width="37" height="26.500" rx="4.500" fill="#4fc3ff" fill-opacity=".13"/><path d="M4 43.500h48M24.500 43.500h7"/></g>`,
-    desktop: `<g fill="none" stroke="url(#i-neon)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.600"><rect x="5.500" y="8.500" width="45" height="30.500" rx="4.500" fill="#4fc3ff" fill-opacity=".13"/><path d="M25 39.500l-1 8M31 39.500l1 8M19 48h18"/></g>`,
-  },
+  phone: `<rect x="15.500" y="2" width="25" height="52" rx="6.800" fill="#a9adb5"/><rect x="16.300" y="2.800" width="23.400" height="50.400" rx="6" fill="#000"/>${screen(17.6, 4.1, 20.8, 47.8, 4.8, "i-sp")}<path fill="#000" d="M22.800 4h10.400c-.6 0-.9.400-.9 1v.3a1.600 1.600 0 0 1-1.600 1.600h-5.400a1.600 1.600 0 0 1-1.600-1.600V5c0-.6-.3-1-.9-1z"/>${checkOn(28, 28.5, 1.15)}`,
+  laptop: `<rect x="8.500" y="10" width="39" height="27.500" rx="2.800" fill="#a9adb5"/><rect x="9.200" y="10.700" width="37.600" height="26.800" rx="2.200" fill="#000"/>${screen(10.4, 11.9, 35.2, 23.2, 1.2, "i-sl")}<path fill="#c6c9cf" d="M3 37.500h50v1.300a2.600 2.600 0 0 1-2.600 2.600H5.600A2.600 2.600 0 0 1 3 38.800z"/><path fill="#8c9098" d="M23.500 37.500h9a1.300 1.300 0 0 1-1.300 1.300h-6.400a1.300 1.300 0 0 1-1.300-1.300z"/>${checkOn(28, 23.5, 1.25)}`,
+  desktop: `<path fill="#8c9098" d="M24 40h8l.7 7h-9.400z"/><rect x="18.500" y="46.500" width="19" height="1.900" rx=".9" fill="#c6c9cf"/><rect x="4.500" y="9" width="47" height="31.500" rx="2.800" fill="#a9adb5"/><rect x="5.200" y="9.700" width="45.600" height="30.100" rx="2.200" fill="#000"/>${screen(6.4, 10.9, 43.2, 27.7, 1.2, "i-sd")}${checkOn(28, 24.7, 1.4)}`,
 };
-const LOOKS = { titan: "Titanyum", dolu: "Dolu", seker: "Şeker", neon: "Neon" };
-let look = "titan";
-try { look = localStorage.getItem("simge") in LOOKS ? localStorage.getItem("simge") : look; } catch {}
-function setLook(k) {
-  look = k;
-  try { localStorage.setItem("simge", k); } catch {}
-}
 
 const page = (mark) => `<path fill="url(#i-page)" d="M9.500 2h14L33 11.500V35a3 3 0 0 1-3 3H9.500a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z"/><path fill="url(#i-fold)" d="M23.500 2 33 11.500h-6.500a3 3 0 0 1-3-3z"/>${mark}`;
-const tile = (fill, mark) => `<rect x="2" y="2" width="36" height="36" rx="9" fill="${fill}"/>${mark}<rect x="2.400" y="2.400" width="35.200" height="35.200" rx="8.600" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width=".8"/>`;
+const tile = (fill, mark) => `<rect x="2" y="2" width="36" height="36" rx="9" fill="${fill}"/>${mark}`;
 const lines = (c, ...w) => w.map((x, i) => `<rect x="11.500" y="${15 + i * 4.2}" width="${x}" height="1.900" rx=".95" fill="${c}"/>`).join("");
 const FILES = {
   image: tile("url(#i-sky)", `<clipPath id="i-ci"><rect x="2" y="2" width="36" height="36" rx="9"/></clipPath><g clip-path="url(#i-ci)"><circle cx="27.500" cy="12.500" r="4" fill="#ffd84d"/><path fill="#2fa56b" d="M0 32l11-13 9 10 5-5 15 14v4H0z"/><path fill="#56cf8d" d="M14 40l12-15 14 13v4z"/></g>`),
@@ -101,7 +66,7 @@ const markup = (html, box, cls = "") => {
   t.innerHTML = `<svg viewBox="0 0 ${box} ${box}" class="${cls}" aria-hidden="true">${html}</svg>`;
   return t.content.firstChild;
 };
-const deviceArt = (d, set = look) => markup(DEVICES[set][d.phone ? "phone" : /laptop|book|dizustu/i.test(d.name) ? "laptop" : "desktop"], 56, "art");
+const deviceArt = (d) => markup(DEVICES[d.phone ? "phone" : /laptop|book|dizustu/i.test(d.name) ? "laptop" : "desktop"], 56, "art");
 const fileArt = (kind) => markup(FILES[kind], 40, "art");
 const sign = (name, box = 20) => markup(SIGNS[name], box, `sign ${name}`);
 

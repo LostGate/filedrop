@@ -53,7 +53,8 @@ Klasör gönderilemez, önce zip yapılmalıdır.
 | `src-tauri/src/store.rs` | Ayarlar ve listeler |
 | `src-tauri/src/panel.rs` | Köşe paneli: ne zaman açılıp kapanacağı |
 | `src-tauri/src/main.rs` | Tepsi, Windows bildirimleri, başlatma |
-| `ui/icons.js`, `ui/waves.js` | Cihaz ve dosya çizimleri, dalga efektleri |
+| `ui/island.js` | Bilgisayardaki adanın hareketi: yaylar, su yüzeyi, sahneler |
+| `ui/icons.js` | Cihaz ve dosya çizimleri |
 | `ui/` | Arayüz. Bilgisayar ve telefon aynı dosyaları kullanır, derleme adımı yoktur |
 
 Uygulama yalnızca `127.0.0.1:47474` adresini dinler. Tailscale bunu diğer cihazlara `https://<ad>.ts.net:8474` olarak açar ve isteği hangi cihazın yaptığını bildirir. iPhone bildirimi Apple üzerinden boş gider, içinde dosya adı veya metin olmaz.
