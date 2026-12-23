@@ -5,26 +5,6 @@ const el = (tag, props = {}, ...kids) => {
   n.append(...kids);
   return n;
 };
-function svg(paths, cls, box = 40) {
-  const ns = "http://www.w3.org/2000/svg";
-  const s = document.createElementNS(ns, "svg");
-  s.setAttribute("viewBox", `0 0 ${box} ${box}`);
-  s.setAttribute("aria-hidden", "true");
-  if (cls) s.setAttribute("class", cls);
-  for (const [tag, attrs] of paths) {
-    const p = document.createElementNS(ns, tag);
-    for (const k in attrs) p.setAttribute(k, attrs[k]);
-    s.append(p);
-  }
-  return s;
-}
-const path = (d) => [["path", { d }]];
-const PHONE = path("M14 5h12a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3zM18 9h4");
-const LAPTOP = path("M10 10h20a2 2 0 0 1 2 2v14H8V12a2 2 0 0 1 2-2zM4 30h32");
-const CHECK = path("M11 21l6.5 6.5L30 14");
-const TEXT = path("M4 6h12M4 10h12M4 14h7");
-const LINK = path("M8.5 11.5l3-3M9.5 6.5l1.6-1.6a3 3 0 0 1 4.2 4.2l-1.6 1.6M10.500 13.500l-1.600 1.600a3 3 0 0 1-4.200-4.200l1.600-1.600");
-
 // Bilgisayardaki köşe paneli mi, telefondaki sayfa mı?
 const PANEL = location.hostname === "127.0.0.1";
 document.documentElement.classList.toggle("panel", PANEL);
@@ -50,7 +30,6 @@ const when = (s) => {
   return d.toLocaleString("tr", today ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
 };
 const isLink = (t) => /^https?:\/\/\S+$/i.test((t || "").trim());
-const ext = (n) => (n.includes(".") ? n.split(".").pop().slice(0, 4).toUpperCase() : "");
 const isImage = (n) => /\.(jpe?g|png|gif|webp|avif)$/i.test(n);
 
 let noticeTimer;
@@ -98,55 +77,19 @@ function spring(onStep, { response = 0.35, damping = 1 } = {}) {
 
 /* ---------- Köşe paneli ---------- */
 
+// Ada köşede küçük bir hap olarak doğar ve kendi boyuna uzar.
+const PILL = { w: 128, h: 36 };
 const reveal = spring((x) => {
-  const s = $("panel").style;
-  s.opacity = Math.min(1, Math.max(0, x * 1.8));
-  if (calm.matches) return;
-  // Damla gibi köşeden uzar: en ve boy çok az farklı hızda büyür.
-  s.transform = `scale(${0.5 + 0.5 * x}, ${0.36 + 0.64 * x})`;
-  $("content").style.filter = x > 0.97 ? "none" : `blur(${((1 - x) * 9).toFixed(1)}px)`;
-}, { response: 0.4, damping: 0.82 });
-
-/** Kenarda ışığı büken mercek: her piksel, kenara yaklaştıkça içeriden örneklenir. */
-function bend() {
-  const w = $("panel").offsetWidth, h = $("panel").offsetHeight, k = 2, r = 34, bezel = 30;
-  const c = el("canvas", { width: Math.ceil(w / k), height: Math.ceil(h / k) });
-  const g = c.getContext("2d"), img = g.createImageData(c.width, c.height);
-  for (let j = 0, o = 0; j < c.height; j++) for (let i = 0; i < c.width; i++, o += 4) {
-    const x = (i + 0.5) * k - w / 2, y = (j + 0.5) * k - h / 2;
-    // Yuvarlatılmış dikdörtgenin kenarına uzaklık ve dışa bakan yön
-    const qx = Math.abs(x) - (w / 2 - r), qy = Math.abs(y) - (h / 2 - r);
-    const corner = qx > 0 && qy > 0, len = Math.hypot(qx, qy);
-    const depth = r - (corner ? len : Math.max(qx, qy));
-    let nx = 0, ny = 0;
-    if (corner) { nx = (qx / len) * Math.sign(x); ny = (qy / len) * Math.sign(y); }
-    else if (qx > qy) nx = Math.sign(x);
-    else ny = Math.sign(y);
-    const m = Math.max(0, 1 - Math.max(depth, 0) / bezel) ** 2.2;
-    img.data[o] = 128 - nx * m * 127;
-    img.data[o + 1] = 128 - ny * m * 127;
-    img.data[o + 2] = 128;
-    img.data[o + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const map = $("bend-map");
-  map.setAttribute("width", w);
-  map.setAttribute("height", h);
-  map.setAttribute("href", c.toDataURL());
-}
-
-/** Arkası parlaksa cam biraz koyulur; beyaz yazı her duvar kâğıdında okunur. */
-async function adapt(src) {
-  const img = new Image();
-  img.src = src;
-  await img.decode();
-  const c = el("canvas", { width: 12, height: 20 }), g = c.getContext("2d");
-  g.drawImage(img, 0, 0, 12, 20);
-  const d = g.getImageData(0, 0, 12, 20).data, l = [];
-  for (let i = 0; i < d.length; i += 4) l.push((d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722) / 255);
-  const bright = l.sort((a, b) => a - b)[Math.floor(l.length * 0.85)];
-  $("glass").style.setProperty("--dim", Math.min(0.62, Math.max(0.16, bright * 0.66)).toFixed(2));
-}
+  const p = $("panel"), s = p.style, k = Math.min(1, Math.max(0, x));
+  if (calm.matches) { s.opacity = k; return; }
+  s.opacity = Math.min(1, Math.max(0, x * 7));
+  s.clipPath = x > 0.995 && x < 1.001 ? "none" : `inset(0 0 ${(1 - x) * (p.offsetHeight - PILL.h)}px ${(1 - x) * (p.offsetWidth - PILL.w)}px round ${18 + 26 * k}px)`;
+  s.transform = `scale(${1 + Math.max(0, x - 1) * 0.55})`;
+  const c = $("content").style, t = Math.min(1, Math.max(0, (x - 0.35) / 0.5));
+  c.opacity = t;
+  c.filter = t === 1 ? "none" : `blur(${((1 - t) * 10).toFixed(1)}px)`;
+  c.transform = `scale(${0.8 + 0.2 * t})`;
+}, { response: 0.42, damping: 0.76 });
 
 const holds = new Set();
 let holding = false;
@@ -161,17 +104,10 @@ function hold(why, on) {
 
 // Uygulama çağırır (panel.rs).
 window.aktar = {
-  open(glass) {
-    if (glass) {
-      $("glass").style.setProperty("--glass", `url("${glass}")`);
-      $("glass").style.setProperty("--glass-h", `${innerHeight}px`);
-      adapt(glass).catch(() => {});
-    }
+  open() {
     shown = true;
-    document.documentElement.classList.add("opening");
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => document.documentElement.classList.remove("opening"), 1000);
     reveal(1);
+    Waves.idle(orb);
     refresh();
   },
   close() {
@@ -179,6 +115,7 @@ window.aktar = {
     holds.clear();
     holding = false;
     endDrag();
+    Waves.clear();
     document.activeElement?.blur();
     reveal(0);
   },
@@ -187,16 +124,8 @@ if (PANEL) {
   let resized;
   new ResizeObserver(() => {
     clearTimeout(resized);
-    resized = setTimeout(() => {
-      bend();
-      api("/api/panel", { json: { height: $("panel").offsetHeight } }).catch(() => {});
-    }, 60);
+    resized = setTimeout(() => api("/api/panel", { json: { height: $("panel").offsetHeight } }).catch(() => {}), 60);
   }).observe($("panel"));
-  addEventListener("pointermove", (e) => {
-    const r = $("panel").getBoundingClientRect(), s = $("glass").style;
-    s.setProperty("--lx", `${e.clientX - r.left}px`);
-    s.setProperty("--ly", `${e.clientY - r.top}px`);
-  });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (staged || $("text").value) return cancelStage();
@@ -208,19 +137,33 @@ if (PANEL) {
   for (const e of ["focus", "blur"]) addEventListener(e, () => setTimeout(typing));
 }
 
-const FLOW = { duration: 380, easing: "cubic-bezier(.2, .9, .25, 1)" };
-/** İçerik değişince panelin boyu zıplamaz, akar. */
+const boxOf = () => ({ w: $("panel").offsetWidth, h: $("panel").offsetHeight });
+let morph = null;
+/** İçerik ya da durum değişince ada zıplamaz, esneyerek yeni boyuna akar. */
 function flow(from) {
-  const box = $("panel"), to = box.offsetHeight;
-  if (PANEL && shown && !calm.matches && Math.abs(from - to) > 1) box.animate([{ height: `${from}px` }, { height: `${to}px` }], FLOW);
+  if (!PANEL || !shown || calm.matches) return;
+  morph?.cancel();
+  const to = boxOf();
+  if (Math.abs(from.w - to.w) + Math.abs(from.h - to.h) < 2) return;
+  const px = (b) => ({ width: `${b.w}px`, height: `${b.h}px` });
+  morph = $("panel").animate([px(from), px(to)], { duration: 620, easing: getComputedStyle(document.documentElement).getPropertyValue("--pop") });
 }
+/** Adanın hali: "" sakin, "drag" büyür, "busy" toparlanır, "done" bir an genişler. */
+function mode(m) {
+  const p = $("panel");
+  if (!PANEL || (p.dataset.mode ?? "") === m) return;
+  const from = boxOf();
+  p.dataset.mode = m;
+  flow(from);
+}
+const orb = () => { const r = $("orb").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 
 /** İki görünüm arasında geçer. */
 function view(id) {
-  const from = $("panel").offsetHeight;
+  const from = boxOf();
   for (const v of ["home", "settings"]) $(v).hidden = v !== id;
-  if (calm.matches) return;
-  $(id).animate([{ opacity: 0, transform: `translateX(${id === "home" ? -24 : 24}px)` }, { opacity: 1, transform: "none" }], FLOW);
+  Waves.idle(PANEL && id === "home" ? orb : null);
+  if (!calm.matches) $(id).animate([{ opacity: 0, transform: `translateX(${id === "home" ? -24 : 24}px)` }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.2, .9, .25, 1)" });
   flow(from);
 }
 
@@ -228,7 +171,7 @@ function view(id) {
 
 // Bilgisayara doğrudan gider; telefon için bu bilgisayarda bekletilir.
 const target = (d, kind) => (d.url ? `${d.url}/api/${kind}` : `/api/outbox/${kind}`);
-const unreachable = (d) => (d.url ? `${d.name} yanıt vermiyor. Orada Aktar açık mı?` : "Bağlantı koptu");
+const unreachable = (d) => (d.url ? `${pretty(d.name)} yanıt vermiyor. Orada Aktar açık mı?` : "Bağlantı koptu");
 
 function upload(d, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -249,17 +192,33 @@ function upload(d, file, onProgress) {
   });
 }
 
+/** Adanın halini süren işlere göre belirler. */
+function settle() {
+  const all = [...status.values()];
+  mode(document.body.classList.contains("dragging") ? "drag" : all.some((s) => s.busy) ? "busy" : all.some((s) => s.done) ? "done" : "");
+}
 function setStatus(id, s) {
+  const was = status.get(id);
   status.set(id, s);
   renderDevices();
-  if (!s.busy) setTimeout(() => { if (status.get(id) === s) { status.delete(id); renderDevices(); } }, 2600);
+  const at = () => center(id);
+  settle();
+  hint();
+  if (s.busy) Waves.flow(id, at);
+  else {
+    Waves.stop(id);
+    if (s.done) Waves.finish(at());
+    else if (s.failed) shake(id);
+  }
+  if (!s.busy) setTimeout(() => { if (status.get(id) === s) { status.delete(id); renderDevices(); settle(); hint(); } }, 2600);
 }
 
 async function sendFiles(d, files) {
   files = [...files];
   if (!files.length) return;
-  if (status.get(d.id)?.busy) return notify(`${d.name} için süren aktarım bitince tekrar dene`);
+  if (status.get(d.id)?.busy) return notify(`${pretty(d.name)} için süren aktarım bitince tekrar dene`);
   const total = files.reduce((s, f) => s + f.size, 0) || 1;
+  const began = performance.now();
   let done = 0, sent = 0;
   const errors = new Map(); // ileti -> dosya sayısı
   let lock = null;
@@ -275,19 +234,22 @@ async function sendFiles(d, files) {
     show(0);
   }
   lock?.release().catch(() => {});
-  setStatus(d.id, errors.size ? { text: sent ? `${sent}/${files.length} gitti` : "Gitmedi" } : { done: true, text: d.url ? "Gönderildi" : "Telefonda bekliyor" });
+  // Küçük dosya anında gider; hareket yine de anlaşılacak kadar görünsün.
+  if (!errors.size && !calm.matches) await new Promise((r) => setTimeout(r, Math.max(0, 1300 - (performance.now() - began))));
+  setStatus(d.id, errors.size ? { failed: true, text: sent ? `${sent}/${files.length} gitti` : "Gitmedi" } : { done: true, text: d.url ? "Gönderildi" : "Telefonda bekliyor" });
   if (errors.size) notify([...errors].map(([m, n]) => (files.length > 1 ? `${n} dosya: ${m}` : m)).join("\n"));
   refresh();
 }
 
 async function sendText(d, text) {
+  Waves.splash(center(d.id));
   try {
     await api(target(d, "text"), { json: { text, to: d.id } });
     setStatus(d.id, { done: true, text: "Gönderildi" });
     if ($("text").value === text) $("text").value = "";
     refresh();
   } catch (e) {
-    setStatus(d.id, { text: "Gitmedi" });
+    setStatus(d.id, { failed: true, text: "Gitmedi" });
     notify(e instanceof TypeError ? unreachable(d) : e.message); // Yazı kutuda kalır.
   }
   hint();
@@ -298,10 +260,15 @@ function hint() {
   const what = staged ? (staged.length > 1 ? `${staged.length} dosya` : staged[0].name) : text ? "Yazı" : null;
   document.body.classList.toggle("staging", !!what);
   $("cancel").hidden = !what;
-  $("hint").textContent = what ? `${what.length > 28 ? `${what.slice(0, 27)}…` : what} hazır, cihaz seç`
+  // Adada ortadaki yazı süren işi de anlatır.
+  const live = PANEL ? [...status].find(([, s]) => s.busy) ?? [...status].at(-1) : null;
+  $("bar").style.setProperty("--p", live?.[1].busy ? live[1].progress : live?.[1].done ? 1 : 0);
+  $("mid").classList.toggle("left", !!live && state?.devices[0]?.id === live[0]);
+  $("hint").textContent = live ? live[1].text
+    : what ? (PANEL ? "Cihaz seç" : `${what.length > 28 ? `${what.slice(0, 27)}…` : what} hazır, cihaz seç`)
     : !state ? "" : !state.tailscale ? "Tailscale kapalı"
     : !state.devices.length ? "Tailscale hesabında başka cihaz yok"
-    : PANEL ? "Dosyayı bir cihaza bırak" : "Göndermek için cihaza dokun";
+    : PANEL ? "Dosyayı bırak" : "Göndermek için cihaza dokun";
 }
 function stage(files) {
   staged = files;
@@ -317,6 +284,14 @@ $("cancel").onclick = cancelStage;
 
 const device = (id) => state?.devices.find((d) => d.id === id);
 const cardOf = (id) => document.querySelector(`.device[data-id="${CSS.escape(id)}"]`);
+/** Cihaz görselinin ortası, ekran konumu. */
+function center(id) {
+  const r = cardOf(id)?.getBoundingClientRect();
+  return r ? { x: r.left + r.width / 2, y: r.top + (PANEL ? 46 : 42) } : { x: innerWidth / 2, y: 120 };
+}
+function shake(id) {
+  if (!calm.matches) cardOf(id)?.querySelector(".disc").animate([0, -9, 8, -6, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 460, easing: "ease-out" });
+}
 
 function choose(d) {
   if (staged) {
@@ -351,7 +326,7 @@ function attract(x, y) {
   const cards = [...document.querySelectorAll(".device:not(.off)")].map((c) => {
     // Çekim öncesi yer: ölçüm kendi hareketinden etkilenmez.
     const r = c.getBoundingClientRect();
-    const dx = x - (r.left + r.width / 2), dy = y - (r.top + 38);
+    const dx = x - (r.left + r.width / 2), dy = y - (r.top + 46);
     const dist = Math.hypot(dx, dy);
     if (!best || dist < best.dist) best = { c, dist };
     return { c, dx, dy, dist };
@@ -364,15 +339,20 @@ function attract(x, y) {
     c.style.setProperty("--my", `${(dy * pull).toFixed(1)}px`);
     c.classList.toggle("over", c === best.c && dist < 130);
   }
-  over = best && best.dist < 130 ? best.c.dataset.id : null;
+  const aim = best && best.dist < 130 ? best.c.dataset.id : null;
+  if (aim && aim !== over) best.c.querySelector(".disc").animate([{ scale: 1 }, { scale: 1.07 }, { scale: 1 }], { duration: 320, easing: "ease-out" });
+  over = aim;
+  Waves.pull(best ? { ...center(best.c.dataset.id), near: Math.max(0, 1 - best.dist / 240) } : null);
 }
 function endDrag() {
   over = null;
+  Waves.pull(null);
   document.body.classList.remove("dragging");
   for (const c of document.querySelectorAll(".device")) {
     c.classList.remove("over");
     for (const p of ["--near", "--mx", "--my"]) c.style.removeProperty(p);
   }
+  settle();
 }
 addEventListener("dragover", (e) => {
   if (!hasFiles(e) || dragOut) return;
@@ -381,9 +361,10 @@ addEventListener("dragover", (e) => {
   if (!document.body.classList.contains("dragging")) {
     document.body.classList.add("dragging");
     if (!$("settings").hidden) view("home");
+    settle();
   }
   attract(e.clientX, e.clientY);
-  $("hint").textContent = over ? `${device(over).name} cihazına gönder` : "Bir cihazın üstüne bırak";
+  $("hint").textContent = over ? "Şimdi bırak" : "Cihaza yaklaştır";
 });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) { endDrag(); hint(); } });
 addEventListener("drop", (e) => {
@@ -406,26 +387,28 @@ function fly(files, id, from) {
   const card = cardOf(id);
   if (!files.length || !card || calm.matches) return;
   const r = card.getBoundingClientRect();
-  const to = { x: r.left + r.width / 2, y: r.top + 38 };
+  const to = center(id);
   from ??= { x: to.x, y: to.y + 120 };
   const top = files[0];
-  const face = el("i", { textContent: ext(top.name) });
+  const face = el("i", {}, fileArt(kindOf(top.name)));
   let url = null;
   if (isImage(top.name) && top.size < 20e6) {
     url = URL.createObjectURL(top);
     face.style.backgroundImage = `url("${url}")`;
-    face.textContent = "";
+    face.className = "photo";
+    face.replaceChildren();
   }
-  const n = el("div", { className: "fly" }, ...(files.length > 2 ? [el("i")] : []), ...(files.length > 1 ? [el("i")] : []), face);
+  const n = el("div", { className: "fly" }, ...(files.length > 2 ? [el("i", {}, fileArt(kindOf(files[2].name)))] : []), ...(files.length > 1 ? [el("i", {}, fileArt(kindOf(files[1].name)))] : []), face);
   document.body.append(n);
   let landed = false;
   const move = spring((t) => {
     const lift = Math.sin(Math.min(t, 1) * Math.PI) * -26; // Hafif bir kavis
     const s = 1 - 0.72 * t;
-    n.style.transform = `translate(${from.x + (to.x - from.x) * t - 23}px, ${from.y + (to.y - from.y) * t + lift - 28}px) scale(${s})`;
+    n.style.transform = `translate(${from.x + (to.x - from.x) * t - 28}px, ${from.y + (to.y - from.y) * t + lift - 28}px) scale(${s})`;
     n.style.opacity = Math.min(1, (1 - t) * 5);
     if (t > 0.86 && !landed) {
       landed = true;
+      Waves.splash(to);
       card.classList.remove("gulp");
       void card.offsetWidth;
       card.classList.add("gulp");
@@ -470,9 +453,9 @@ function draggable(li, i) {
 async function copy(text, button) {
   try {
     await navigator.clipboard.writeText(text);
-    const old = button.textContent;
-    button.textContent = "Kopyalandı";
-    setTimeout(() => (button.textContent = old), 1500);
+    const old = [...button.childNodes];
+    button.replaceChildren(button.classList.contains("round") ? sign("done") : "Kopyalandı");
+    setTimeout(() => button.replaceChildren(...old), 1500);
   } catch { notify("Kopyalanamadı"); }
 }
 
@@ -530,18 +513,21 @@ async function removeItem(i) {
   refresh();
 }
 
+/** Yalnızca işaretten oluşan düğme; adı ipucu olarak görünür. */
+const iconButton = (name, label, onclick) => el("button", { className: "round small", title: label, ariaLabel: label, onclick }, sign(name));
 const button = (label, onclick, props = {}) => el("button", { textContent: label, onclick, className: "pill", ...props });
 
 const seen = new Set();
 let first = true;
 function row(i, meta, buttons) {
   const thumb = el("div", { className: "thumb" });
-  if (i.text != null) thumb.append(svg(isLink(i.text) ? LINK : TEXT, "", 20));
+  if (i.text != null) thumb.append(fileArt(isLink(i.text) ? "link" : "note"));
   else if (state.local && !i.peerId && isImage(i.name) && i.size < 20e6) {
     const img = el("img", { src: `/api/received/${i.id}/file`, alt: "", loading: "lazy", draggable: false });
-    img.onerror = () => thumb.replaceChildren(ext(i.name));
+    img.onerror = () => { thumb.className = "thumb"; thumb.replaceChildren(fileArt(kindOf(i.name))); };
+    thumb.classList.add("photo");
     thumb.append(img);
-  } else thumb.append(ext(i.name));
+  } else thumb.append(fileArt(kindOf(i.name)));
   const li = el("li", { className: `item${i.taken ? " taken" : ""}${!first && !seen.has(i.id) ? " fresh" : ""}` }, thumb,
     el("div", { className: "body" }, el("div", { className: "name", textContent: i.text ?? i.name }), el("div", { className: "meta", textContent: meta })),
     el("div", { className: "buttons" }, ...buttons));
@@ -549,6 +535,7 @@ function row(i, meta, buttons) {
   return li;
 }
 
+$("folder-open").append(sign("folder"));
 let inbox = [];
 const drawn = {};
 /** Değişmeyen listeyi yeniden çizmez; tıklama, odak ve sürükleme kaybolmaz. */
@@ -563,14 +550,14 @@ function renderInbox() {
   $("inbox-empty").hidden = inbox.length > 0;
   $("inbox-empty").textContent = state?.local ? "Henüz bir şey gelmedi." : "Sana gönderilmiş bir şey yok.";
   draw("inbox", [inbox, [...ready.keys()], [...downloading]], () => inbox.map((i) => {
-    const meta = [i.from, when(i.at), i.text == null && size(i.size)].filter(Boolean).join(" · ");
+    const meta = [pretty(i.from), when(i.at), i.text == null && size(i.size)].filter(Boolean).join(" · ");
     const open = () => act(`/api/received/${i.id}/open`);
     const b = [];
     if (i.text != null) {
-      if (isLink(i.text)) b.push(button("Aç", () => (state.local ? open() : window.open(i.text.trim(), "_blank", "noopener"))));
-      b.push(button("Kopyala", (e) => copy(i.text, e.target)));
+      if (isLink(i.text)) b.push(iconButton("open", "Aç", () => (state.local ? open() : window.open(i.text.trim(), "_blank", "noopener"))));
+      b.push(iconButton("copy", "Kopyala", (e) => copy(i.text, e.currentTarget)));
     } else if (state.local) {
-      b.push(button("Göster", open));
+      b.push(iconButton("folder", "Klasörde göster", open));
     } else if (downloading.has(i.id)) {
       b.push(button(`%${downloading.get(i.id)}`, null, { disabled: true }));
     } else if (ready.has(i.id)) {
@@ -578,25 +565,25 @@ function renderInbox() {
     } else {
       b.push(button("İndir", () => fetchItem(i)));
     }
-    if (!state.local) b.push(button("Sil", () => removeItem(i)));
+    if (!state.local) b.push(iconButton("trash", "Sil", () => removeItem(i)));
     const li = row(i, meta, b);
     if (state.local && i.text == null) draggable(li, i);
     return li;
   }));
 }
 
+const RING = `<circle class="track" cx="50" cy="50" r="46.500" pathLength="100"/><circle class="bar" cx="50" cy="50" r="46.500" pathLength="100"/>`;
 function renderDevices() {
   if (!state) return;
   const list = $("devices");
   const ids = state.devices.map((d) => d.id).join();
   if (list.dataset.ids !== ids) {
     list.dataset.ids = ids;
-    const circle = (cls) => ["circle", { cx: 44, cy: 44, r: 41, pathLength: 100, class: cls }];
     list.replaceChildren(...state.devices.map((d, n) => {
       const li = el("li", { className: "device" },
         el("button", { className: "pick", onclick: () => choose(device(d.id)) },
-          el("span", { className: "disc" }, svg([circle("track"), circle("bar")], "ring", 88), svg(d.phone ? PHONE : LAPTOP, "glyph"), svg(CHECK, "ok")),
-          el("strong", { textContent: d.name, title: d.name }), el("span", { className: "meta" })));
+          el("span", { className: "disc" }, markup(RING, 100, "ring"), el("span", { className: "face" }, deviceArt(d)), el("span", { className: "ok" }, sign("check", 48))),
+          el("strong", { textContent: pretty(d.name), title: d.name }), el("span", { className: "meta" })));
       li.dataset.id = d.id;
       li.style.setProperty("--n", n);
       return li;
@@ -657,21 +644,26 @@ async function refresh() {
   try {
     state = await api("/api/state");
     paint(state.accent);
-    const from = $("panel").offsetHeight;
-    for (const id of ["settings-open", "folder-open"]) $(id).hidden = !state.local;
+    const from = boxOf();
+    for (const id of ["settings-open", "folder-open", "more"]) $(id).hidden = !state.local;
     renderDevices();
     if (!document.body.classList.contains("dragging")) hint();
     if (state.local) {
+      const fresh = first ? null : state.received.find((i) => !seen.has(i.id));
       inbox = state.received;
       renderInbox();
+      const from = fresh && state.devices.find((d) => d.name === fresh.from);
+      if (from) Waves.arrive(center(from.id));
     } else {
       await collect();
     }
     $("clear").hidden = !state.local || !inbox.length;
     const waiting = state.waiting ?? [];
     $("waiting-section").hidden = !waiting.length;
+    $("badge").textContent = waiting.filter((i) => !i.taken).length;
+    $("badge").hidden = $("badge").textContent === "0";
     draw("waiting", waiting, () => waiting.map((i) =>
-      row({ ...i, peerId: i.peer }, `${device(i.peer)?.name ?? "Telefon"} · ${i.taken ? "alındı" : "bekliyor"}`, [button(i.taken ? "Kaldır" : "Geri al", () => removeItem(i))])));
+      row({ ...i, peerId: i.peer }, `${pretty(device(i.peer)?.name ?? "telefon")} · ${i.taken ? "alındı" : "bekliyor"}`, [iconButton(i.taken ? "trash" : "undo", i.taken ? "Listeden kaldır" : "Geri al", () => removeItem(i))])));
     if (!first) flow(from);
     first = false;
     setupPush();
@@ -682,6 +674,12 @@ async function refresh() {
   }
 }
 
+$("more").onclick = () => {
+  const from = boxOf();
+  const all = $("lists").classList.toggle("all");
+  $("more").setAttribute("aria-expanded", all);
+  flow(from);
+};
 $("clear").onclick = () => act("/api/received", "DELETE").then(refresh);
 $("folder-open").onclick = () => act("/api/folder/open");
 
@@ -695,11 +693,18 @@ function renderSettings() {
   $("address").textContent = state.address ?? "";
   $("address-group").hidden = !state.address;
   $("settings-error").textContent = "";
+  renderLooks();
   $("accents").replaceChildren(...Object.entries(ACCENTS).map(([name, c]) => {
     const b = el("button", { title: name, ariaLabel: name, ariaPressed: String(c === state.settings.accent), onclick: () => save({ accent: c }) });
     b.style.setProperty("--c", c);
     return b;
   }));
+}
+function renderLooks() {
+  $("looks").replaceChildren(...Object.entries(LOOKS).map(([k, name]) => el("button", {
+    title: name, ariaLabel: name, ariaPressed: String(k === look),
+    onclick: () => { setLook(k); renderLooks(); $("devices").dataset.ids = ""; renderDevices(); },
+  }, deviceArt({ phone: true, name: "" }, k), deviceArt({ name: "laptop" }, k))));
 }
 /** Her değişiklik anında kaydedilir. */
 async function save(change) {

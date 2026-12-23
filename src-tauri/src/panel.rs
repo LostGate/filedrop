@@ -1,7 +1,6 @@
 //! Masaüstünün sağ üst köşesinden açılan panel.
 //! Ne zaman açılıp kapanacağına `Machine` karar verir; Windows çağrıları altta.
 use crate::server::Shared;
-use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::WebviewWindow;
@@ -13,7 +12,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Pencerenin boyutu. Panelin gölgesi için kenarlarda pay vardır.
-pub const WIDTH: f64 = 420.0;
+pub const WIDTH: f64 = 470.0;
 pub const HEIGHT: f64 = 700.0;
 /// Fareyi bekleyen köşe, ölçeklenmemiş piksel.
 const CORNER: f64 = 28.0;
@@ -174,47 +173,6 @@ fn desktop_at(p: POINT, own: HWND) -> bool {
     false
 }
 
-/// Panelin arkasında kalan ekran parçası, küçültülmüş BMP. Sayfa bunu
-/// bulanıklaştırıp cam olarak kullanır; hiçbir yere kaydedilmez.
-fn glass(r: &RECT) -> Option<String> {
-    let (w, h) = (r.right - r.left, r.bottom - r.top);
-    let (sw, sh) = (w / 2, h / 2);
-    let mut pixels = vec![0u8; (sw * sh * 4) as usize];
-    let mut info = BITMAPINFOHEADER {
-        biSize: size_of::<BITMAPINFOHEADER>() as u32,
-        biWidth: sw,
-        biHeight: sh,
-        biPlanes: 1,
-        biBitCount: 32,
-        ..Default::default()
-    };
-    unsafe {
-        let screen = GetDC(None);
-        let mem = CreateCompatibleDC(Some(screen));
-        let bmp = CreateCompatibleBitmap(screen, sw, sh);
-        let old = SelectObject(mem, bmp.into());
-        SetStretchBltMode(mem, HALFTONE);
-        let copied = StretchBlt(mem, 0, 0, sw, sh, Some(screen), r.left, r.top, w, h, SRCCOPY).as_bool();
-        SelectObject(mem, old);
-        let lines = GetDIBits(mem, bmp, 0, sh as u32, Some(pixels.as_mut_ptr() as *mut _), &mut info as *mut _ as *mut _, DIB_RGB_COLORS);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        if !copied || lines == 0 {
-            return None;
-        }
-    }
-    let mut file = b"BM".to_vec();
-    file.extend((54 + pixels.len() as u32).to_le_bytes());
-    file.extend([0; 4]);
-    file.extend(54u32.to_le_bytes());
-    for v in [40, sw, sh, 1 | 32 << 16, 0, pixels.len() as i32, 0, 0, 0, 0] {
-        file.extend(v.to_le_bytes());
-    }
-    file.extend(pixels);
-    Some(format!("data:image/bmp;base64,{}", B64.encode(file)))
-}
-
 pub fn watch(window: WebviewWindow, app: Shared) {
     let Ok(hwnd) = window.hwnd() else { return };
     let raw = hwnd.0 as isize;
@@ -250,9 +208,8 @@ pub fn watch(window: WebviewWindow, app: Shared) {
                 Action::Open => {
                     let Some(s) = at.or(all.first().copied()) else { continue };
                     let r = s.window();
-                    // Kapanırken yeniden açılırsa kendi görüntüsünü cam yapmasın.
-                    let image = if hide_at.take().is_none() { glass(&r) } else { None };
-                    let _ = window.eval(format!("aktar.open({})", serde_json::json!(image)));
+                    hide_at = None;
+                    let _ = window.eval("aktar.open()");
                     unsafe {
                         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
                         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, flags);

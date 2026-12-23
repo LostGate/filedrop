@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" fill="#0f6b5c"/><g fill="none" stroke="#fff" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"><path d="M272 400h464M612 264l136 136-136 136"/><path d="M752 640H288M412 504L276 640l136 136" opacity=".62"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="a" x1=".1" y1="0" x2=".7" y2="1"><stop stop-color="#74e0ff"/><stop offset=".5" stop-color="#2f8fff"/><stop offset="1" stop-color="#5a3dff"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/></linearGradient>
+    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity=".25"/></linearGradient>
+    <linearGradient id="d" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dcebff"/></linearGradient>
+    <clipPath id="l"><circle cx="394" cy="512" r="212"/></clipPath>
+    <clipPath id="k"><rect width="1024" height="1024" rx="230"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#a)"/>
+  <g clip-path="url(#k)" fill="none" stroke="#fff" stroke-width="12"><circle cx="394" cy="512" r="300" stroke-opacity=".2"/><circle cx="630" cy="512" r="300" stroke-opacity=".2"/></g>
+  <circle cx="394" cy="512" r="212" fill="url(#b)" stroke="url(#c)" stroke-width="12"/>
+  <circle cx="630" cy="512" r="212" fill="url(#b)" stroke="url(#c)" stroke-width="12"/>
+  <circle cx="630" cy="512" r="212" fill="url(#d)" clip-path="url(#l)"/>
+</svg>
