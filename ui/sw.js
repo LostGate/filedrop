@@ -2,7 +2,7 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) =>
-  e.waitUntil(self.registration.showNotification("Aktar", { body: "Sana bir şey gönderildi", icon: "/icon-180.png", tag: "aktar" })),
+  e.waitUntil(self.registration.showNotification("FileDrop", { body: "Sana bir şey gönderildi", icon: "/icon-180.png", tag: "filedrop" })),
 );
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

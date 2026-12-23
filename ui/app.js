@@ -64,7 +64,7 @@ function hold(why, on) {
 }
 
 // Uygulama çağırır (panel.rs).
-window.aktar = {
+window.filedrop = {
   open() {
     shown = true;
     Island.open();
@@ -108,7 +108,7 @@ function view(id) {
 
 // Bilgisayara doğrudan gider; telefon için bu bilgisayarda bekletilir.
 const target = (d, kind) => (d.url ? `${d.url}/api/${kind}` : `/api/outbox/${kind}`);
-const unreachable = (d) => (d.url ? `${pretty(d.name)} yanıt vermiyor. Orada Aktar açık mı?` : "Bağlantı koptu");
+const unreachable = (d) => (d.url ? `${pretty(d.name)} yanıt vermiyor. Orada FileDrop açık mı?` : "Bağlantı koptu");
 
 function upload(d, file, onProgress) {
   return new Promise((resolve, reject) => {

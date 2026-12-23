@@ -1,4 +1,4 @@
-# Aktar
+# FileDrop
 
 Kendi cihazlarım arasında dosya ve metin aktarımı. PairDrop'un yaptığı işi yapar, ama yerleşik çalışır: bilgisayarda sistem tepsisinde durur, gelen dosyayı sormadan klasöre kaydeder.
 
@@ -15,7 +15,7 @@ Cihazları Tailscale'den tanır. Bu yüzden eşleştirme kodu yoktur, aynı Wi-F
 
 ### iPhone
 
-1. Tailscale açıkken Safari'de bilgisayarın adresini aç. Adres, bilgisayardaki Aktar'da Ayarlar'ın altında yazar.
+1. Tailscale açıkken Safari'de bilgisayarın adresini aç. Adres, bilgisayardaki FileDrop'da Ayarlar'ın altında yazar.
 2. Paylaş > Ana Ekrana Ekle.
 3. Ana ekrandan aç ve "Bir şey gelince bildirim al" düğmesine dokun.
 
@@ -36,8 +36,8 @@ Fotoğraflar'dan veya başka bir uygulamadan doğrudan göndermek için Kestirme
 - **Paneli aç (bilgisayar):** fareyi masaüstünün sağ üst köşesine götür. Köşeyi bir uygulama örtüyorsa açılmaz. Fare çekilince ya da `Esc` ile kapanır. Tepsi simgesine tıklamak da açar.
 - **Gönder:** dosyayı köşeye sürükleyip cihazın üstüne bırak, cihaza tıklayıp dosya seç ya da `Ctrl+V` ile yapıştır. Yazı göndermek için kutuya yaz, sonra cihazı seç.
 - **Dışarı al:** gelen dosyayı panelden tutup masaüstüne sürükle.
-- **Gezgin'den:** dosyaya sağ tık > Gönder > `Aktar - cihaz`. Windows 11'de Gönder, "Diğer seçenekleri göster"in altındadır.
-- **Bilgisayara gelen** dosya `İndirilenler\Aktar` klasörüne kaydedilir. Gelen metin panoya kopyalanır.
+- **Gezgin'den:** dosyaya sağ tık > Gönder > `FileDrop - cihaz`. Windows 11'de Gönder, "Diğer seçenekleri göster"in altındadır.
+- **Bilgisayara gelen** dosya `İndirilenler\FileDrop` klasörüne kaydedilir. Gelen metin panoya kopyalanır.
 - **Telefona gönderilen**, telefon alana kadar gönderen bilgisayarda bekler ve 7 gün sonra silinir. O sırada bilgisayarın açık olması gerekir.
 
 Klasör gönderilemez, önce zip yapılmalıdır.
@@ -59,7 +59,7 @@ Klasör gönderilemez, önce zip yapılmalıdır.
 
 Uygulama yalnızca `127.0.0.1:47474` adresini dinler. Tailscale bunu diğer cihazlara `https://<ad>.ts.net:8474` olarak açar ve isteği hangi cihazın yaptığını bildirir. iPhone bildirimi Apple üzerinden boş gider, içinde dosya adı veya metin olmaz.
 
-Ayarlar ve bekleyen dosyalar `%APPDATA%\dev.lostgate.aktar` içindedir.
+Ayarlar ve bekleyen dosyalar `%APPDATA%\dev.lostgate.filedrop` içindedir.
 
 ## Geliştirme
 

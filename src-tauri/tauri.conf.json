@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Aktar",
+  "productName": "FileDrop",
   "version": "0.1.0",
-  "identifier": "dev.lostgate.aktar",
+  "identifier": "dev.lostgate.filedrop",
   "build": { "frontendDist": "../ui" },
   "app": { "windows": [], "security": { "csp": null } },
   "bundle": {

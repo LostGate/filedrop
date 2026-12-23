@@ -21,7 +21,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let downloads = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
-        Settings { folder: downloads.join("Aktar"), copy_text: true, accent: "#0a84ff".into() }
+        Settings { folder: downloads.join("FileDrop"), copy_text: true, accent: "#0a84ff".into() }
     }
 }
 
@@ -71,11 +71,11 @@ pub fn now() -> u64 {
 impl Store {
     pub fn open(dir: PathBuf) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir.join("giden"))?;
-        let file = dir.join("aktar.json");
+        let file = dir.join("filedrop.json");
         let data = match std::fs::read(&file) {
             Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|_| {
                 // Bozuk dosyanın üstüne yazma, kenara koy.
-                let _ = std::fs::rename(&file, dir.join("aktar.bozuk.json"));
+                let _ = std::fs::rename(&file, dir.join("filedrop.bozuk.json"));
                 Data::default()
             }),
             Err(_) => Data::default(),
@@ -90,11 +90,11 @@ impl Store {
     pub fn write<T>(&self, f: impl FnOnce(&mut Data) -> T) -> T {
         let mut d = self.data.lock().unwrap();
         let out = f(&mut d);
-        let tmp = self.dir.join("aktar.json.tmp");
+        let tmp = self.dir.join("filedrop.json.tmp");
         let saved = serde_json::to_vec_pretty(&*d)
             .map_err(std::io::Error::other)
             .and_then(|b| std::fs::write(&tmp, b))
-            .and_then(|_| std::fs::rename(&tmp, self.dir.join("aktar.json")));
+            .and_then(|_| std::fs::rename(&tmp, self.dir.join("filedrop.json")));
         if let Err(e) = saved {
             eprintln!("durum kaydedilemedi: {e}");
         }

@@ -5,7 +5,7 @@ use crate::server::{enqueue_stream, Shared};
 use std::path::{Path, PathBuf};
 use tokio_util::io::ReaderStream;
 
-/// `aktar.exe --to <cihaz> dosya1 dosya2 …`
+/// `filedrop.exe --to <cihaz> dosya1 dosya2 …`
 pub fn parse_args(args: &[String]) -> Option<(String, Vec<PathBuf>)> {
     let i = args.iter().position(|a| a == "--to")?;
     let files: Vec<PathBuf> = args.get(i + 2..)?.iter().map(PathBuf::from).collect();
@@ -50,7 +50,7 @@ async fn send_one(app: &Shared, to: &Device, me: &str, path: &Path) -> Result<()
         .body(reqwest::Body::wrap_stream(stream))
         .send()
         .await
-        .map_err(|_| "karşı tarafta Aktar açık değil".to_string())?;
+        .map_err(|_| "karşı tarafta FileDrop açık değil".to_string())?;
     if res.status().is_success() {
         return Ok(());
     }
@@ -79,10 +79,10 @@ pub async fn ring_everywhere(app: &Shared, device: &str) {
 pub fn sync_send_to(devices: &[Device]) {
     let Some(dir) = dirs::config_dir().map(|d| d.join(r"Microsoft\Windows\SendTo")) else { return };
     let Ok(exe) = std::env::current_exe() else { return };
-    let wanted: Vec<String> = devices.iter().map(|d| format!("Aktar - {}.lnk", d.name)).collect();
+    let wanted: Vec<String> = devices.iter().map(|d| format!("FileDrop - {}.lnk", d.name)).collect();
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
-        if n.starts_with("Aktar - ") && n.ends_with(".lnk") && !wanted.contains(&n) {
+        if n.starts_with("FileDrop - ") && n.ends_with(".lnk") && !wanted.contains(&n) {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -124,9 +124,9 @@ mod tests {
     #[test]
     fn args() {
         let v = |a: &[&str]| parse_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(v(&["aktar.exe", "--to", "x", "a b.txt", "c"]).unwrap().1.len(), 2);
-        assert!(v(&["aktar.exe", "--to", "x"]).is_none());
-        assert!(v(&["aktar.exe", "--to"]).is_none());
-        assert!(v(&["aktar.exe", "--gizli"]).is_none());
+        assert_eq!(v(&["filedrop.exe", "--to", "x", "a b.txt", "c"]).unwrap().1.len(), 2);
+        assert!(v(&["filedrop.exe", "--to", "x"]).is_none());
+        assert!(v(&["filedrop.exe", "--to"]).is_none());
+        assert!(v(&["filedrop.exe", "--gizli"]).is_none());
     }
 }

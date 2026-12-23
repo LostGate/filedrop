@@ -209,7 +209,7 @@ pub fn watch(window: WebviewWindow, app: Shared) {
                     let Some(s) = at.or(all.first().copied()) else { continue };
                     let r = s.window();
                     hide_at = None;
-                    let _ = window.eval("aktar.open()");
+                    let _ = window.eval("filedrop.open()");
                     unsafe {
                         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
                         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
@@ -217,7 +217,7 @@ pub fn watch(window: WebviewWindow, app: Shared) {
                     on = Some(s);
                 }
                 Action::Close => {
-                    let _ = window.eval("aktar.close()");
+                    let _ = window.eval("filedrop.close()");
                     app.panel.lock().unwrap().hold = false;
                     on = None;
                     hide_at = Some(std::time::Instant::now() + Duration::from_millis(FADE));

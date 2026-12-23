@@ -35,7 +35,7 @@ pub fn valid_endpoint(endpoint: &str) -> bool {
 fn token(k: &SigningKey, endpoint: &str) -> Option<String> {
     let aud = url::Url::parse(endpoint).ok()?.origin().ascii_serialization();
     let head = B64.encode(r#"{"typ":"JWT","alg":"ES256"}"#);
-    let body = B64.encode(serde_json::json!({"aud": aud, "exp": now() + 12 * 3600, "sub": "mailto:aktar@example.com"}).to_string());
+    let body = B64.encode(serde_json::json!({"aud": aud, "exp": now() + 12 * 3600, "sub": "mailto:filedrop@example.com"}).to_string());
     let msg = format!("{head}.{body}");
     let sig: Signature = k.sign(msg.as_bytes());
     Some(format!("{msg}.{}", B64.encode(sig.to_bytes())))

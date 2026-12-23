@@ -71,7 +71,7 @@ pub fn router(app: Shared) -> Router {
         .route("/icon.svg", get(|| asset("image/svg+xml", include_bytes!("../../ui/icon.svg"))))
         .route("/icon-180.png", get(|| asset("image/png", include_bytes!("../../ui/icon-180.png"))))
         .route("/icon-512.png", get(|| asset("image/png", include_bytes!("../../ui/icon-512.png"))))
-        .route("/api/ping", get(|| async { Json(json!({ "app": "aktar" })) }))
+        .route("/api/ping", get(|| async { Json(json!({ "app": "filedrop" })) }))
         .route("/api/state", get(state))
         // Bu bilgisayara gönderim
         .route("/api/files", post(receive_file))
@@ -231,7 +231,7 @@ where
     S: Stream<Item = Result<Bytes, E>> + Unpin,
 {
     tokio::fs::create_dir_all(dir).await.map_err(io)?;
-    let tmp = Temp(dir.join(format!(".{}.aktar", uuid::Uuid::new_v4())));
+    let tmp = Temp(dir.join(format!(".{}.filedrop", uuid::Uuid::new_v4())));
     let mut file = tokio::io::BufWriter::with_capacity(1 << 20, tokio::fs::File::create(&tmp.0).await.map_err(io)?);
     let mut size = 0u64;
     while let Some(chunk) = body.next().await {
@@ -591,7 +591,7 @@ mod tests {
     }
 
     fn setup() -> Test {
-        let dir = std::env::temp_dir().join(format!("aktar-test-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("filedrop-test-{}", uuid::Uuid::new_v4()));
         let store = Store::open(dir.join("veri")).unwrap();
         store.write(|d| d.settings.folder = dir.join("gelen"));
         let seen = Arc::new(Mutex::new(vec![]));

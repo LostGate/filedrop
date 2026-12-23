@@ -1,6 +1,6 @@
 {
-  "name": "Aktar",
-  "short_name": "Aktar",
+  "name": "FileDrop",
+  "short_name": "FileDrop",
   "lang": "tr",
   "start_url": "/",
   "display": "standalone",

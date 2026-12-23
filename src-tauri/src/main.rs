@@ -23,7 +23,7 @@ const TRIAL: &str = "--deneme";
 
 fn toast(title: &str, text: &str, on_click: impl Fn() + Send + 'static) {
     // Kurulu sürüm kendi kimliğiyle, geliştirme sürümü PowerShell kimliğiyle bildirir.
-    let id = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID } else { "dev.lostgate.aktar" };
+    let id = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID } else { "dev.lostgate.filedrop" };
     let shown = Toast::new(id)
         .title(title)
         .text1(text)
@@ -122,7 +122,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let sending = handle_args(app.handle(), &args);
     let greet = !sending && !has(HIDDEN);
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(send::local_url().parse()?))
-        .title("Aktar")
+        .title("FileDrop")
         .inner_size(panel::WIDTH, panel::HEIGHT)
         .decorations(false)
         .transparent(true)
@@ -151,7 +151,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let menu = Menu::with_items(app, &[&open, &folder, &auto, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().ok_or("simge yok")?.clone())
-        .tooltip("Aktar")
+        .tooltip("FileDrop")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, e| match e.id().as_ref() {
@@ -194,5 +194,5 @@ fn main() {
         })
         .setup(setup)
         .run(tauri::generate_context!())
-        .expect("Aktar başlatılamadı");
+        .expect("FileDrop başlatılamadı");
 }
