@@ -354,9 +354,71 @@ async function copy(text, button) {
 
 const BIG = 300e6; // Üstü belleğe alınmaz, tarayıcının indiricisine bırakılır.
 
-async function fetchItem(i) {
+const BOX = "gelenler", LIMIT = 50e6; // sw.js ile aynı. Bu boyuta kadar kendiliğinden iner.
+const box = () => ("caches" in window ? caches.open(BOX) : null);
+const asFile = (i, blob) => new File([blob], i.name, { type: mime(i.name) });
+
+/** Gelen dosyalar dokunmadan iner; bildirimle önden inmişse hazırdır. */
+let loading = false;
+async function preload() {
+  if (state.local || loading) return;
+  loading = true;
+  try {
+    for (const i of inbox.filter((i) => i.text == null && !ready.has(i.id) && !downloading.has(i.id) && !failed.has(i.id))) {
+      const hit = await (await box())?.match(`${i.base}/api/outbox/${i.id}`);
+      if (hit) { ready.set(i.id, asFile(i, await hit.blob())); renderInbox(); }
+      else if (!i.taken && i.size <= LIMIT) await fetchItem(i, true);
+    }
+  } finally { loading = false; }
+  const id = wanted ?? inbox.find((i) => fresh.has(i.id) && (i.text != null || ready.has(i.id)))?.id;
+  const item = inbox.find((i) => i.id === id);
+  if (item && (item.text != null || ready.has(id))) { wanted = null; peek(item); }
+}
+/** Geri alınan ya da süresi dolan dosyanın telefondaki kopyası da silinir. */
+async function tidy(base, list) {
+  const b = await box();
+  for (const r of (await b?.keys()) ?? []) {
+    const [from, id] = r.url.split("/api/outbox/");
+    if (from === (base || location.origin) && !list.some((i) => i.id === id)) { await b.delete(r); ready.delete(id); }
+  }
+}
+
+/* Önizleme: gelen şey ekrana kendiliğinden çıkar. */
+let wanted = location.hash.slice(1) || null; // Dokunulan bildirimin gönderisi
+if (wanted) history.replaceState(null, "", "/");
+const fresh = new Set(); // Sayfa açıkken gelenler
+const failed = new Set();
+let peekUrl = null;
+function peek(i) {
+  fresh.delete(i.id);
+  if ($("peek").open) return;
+  const file = ready.get(i.id), kind = i.text != null ? (isLink(i.text) ? "link" : "note") : kindOf(i.name);
+  let view = fileArt(kind);
+  if (i.text != null) view = el("p", { className: "words", textContent: i.text });
+  else if (kind === "image" || kind === "video") {
+    peekUrl = URL.createObjectURL(file);
+    view = kind === "image" ? el("img", { src: peekUrl, alt: "" }) : el("video", { src: peekUrl, controls: true, playsInline: true });
+    view.onerror = () => $("peek-view").replaceChildren(fileArt(kind));
+  }
+  $("peek-view").replaceChildren(view);
+  $("peek-name").textContent = i.text != null ? "" : i.name;
+  $("peek-meta").textContent = [pretty(i.from), i.text == null && size(i.size)].filter(Boolean).join(" · ");
+  $("peek-save").textContent = i.text == null ? "Kaydet" : isLink(i.text) ? "Aç" : "Kopyala";
+  $("peek-save").onclick = (e) => (i.text == null ? shareItem(i) : isLink(i.text) ? window.open(i.text.trim(), "_blank", "noopener") : copy(i.text, e.currentTarget));
+  $("peek").showModal();
+}
+$("peek-close").onclick = () => $("peek").close();
+$("peek").onclick = (e) => { if (e.target === $("peek")) $("peek").close(); };
+$("peek").onclose = () => {
+  $("peek-view").replaceChildren();
+  if (peekUrl) URL.revokeObjectURL(peekUrl);
+  peekUrl = null;
+};
+
+/** `quiet`: kendiliğinden iniyor; olmazsa düğme kalır, uyarı çıkmaz. */
+async function fetchItem(i, quiet = false) {
   const url = `${i.base}/api/outbox/${i.id}`;
-  if (i.size > BIG || !navigator.canShare) { location.href = url; return; }
+  if (!quiet && (i.size > BIG || !navigator.canShare)) { location.href = url; return; }
   downloading.set(i.id, 0);
   renderInbox();
   try {
@@ -374,9 +436,12 @@ async function fetchItem(i) {
       renderInbox();
     }
     if (got !== i.size) throw new Error("İndirme yarıda kaldı");
-    ready.set(i.id, new File(parts, i.name, { type: mime(i.name) }));
+    const file = asFile(i, new Blob(parts));
+    ready.set(i.id, file);
+    if (i.size <= LIMIT) await (await box())?.put(new URL(url, location.origin).href, new Response(file)).catch(() => {});
   } catch (e) {
-    notify(e instanceof TypeError ? "Bağlantı koptu, tekrar dene" : e.message);
+    if (quiet) failed.add(i.id);
+    else notify(e instanceof TypeError ? "Bağlantı koptu, tekrar dene" : e.message);
   }
   downloading.delete(i.id);
   renderInbox();
@@ -467,6 +532,7 @@ function renderInbox() {
     if (!state.local) b.push(iconButton("trash", "Sil", () => removeItem(i)));
     const li = row(i, meta, b);
     if (state.local && i.text == null) draggable(li, i);
+    if (!state.local && (i.text != null || ready.has(i.id))) for (const c of [".thumb", ".body"]) li.querySelector(c).onclick = () => peek(i);
     return li;
   }));
 }
@@ -514,16 +580,19 @@ async function collect() {
   const ask = async (base) => {
     if (asking.has(base)) return;
     asking.add(base);
+    let list;
     try {
-      const list = await api(`${base}/api/outbox`, { signal: AbortSignal.timeout(6000) });
-      boxes.set(base, list.map((i) => ({ ...i, base })));
+      list = await api(`${base}/api/outbox`, { signal: AbortSignal.timeout(6000) });
+      boxes.set(base, list.map((i) => ({ ...i, base: base || location.origin })));
     } catch {
       boxes.delete(base);
     } finally {
       asking.delete(base);
     }
     inbox = [...boxes.values()].flat().sort((a, b) => b.at - a.at);
+    if (list) for (const i of list) if (!first && !seen.has(i.id)) fresh.add(i.id);
     renderInbox();
+    if (list) tidy(base, list).then(preload).catch(console.warn);
   };
   bases.slice(1).forEach(ask);
   await ask("");
@@ -622,6 +691,7 @@ async function setupPush() {
   pushChecked = true;
   try {
     await navigator.serviceWorker.register("/sw.js");
+    navigator.serviceWorker.onmessage = (e) => { wanted = e.data.show ?? wanted; refresh(); };
     // iOS yalnızca ana ekrana eklenmiş uygulamada bildirime izin verir.
     if (!("PushManager" in window)) return;
     if (Notification.permission === "granted") await subscribe();
