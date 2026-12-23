@@ -56,6 +56,7 @@ Klasör gönderilemez, önce zip yapılmalıdır.
 | `ui/island.js` | Bilgisayardaki adanın hareketi: yaylar, su yüzeyi, sahneler |
 | `ui/icons.js` | Cihaz ve dosya çizimleri |
 | `ui/` | Arayüz. Bilgisayar ve telefon aynı dosyaları kullanır, derleme adımı yoktur |
+| `logo/` | Logonun kaynağı. Simgeleri `python logo/make_icons.py` üretir |
 
 Uygulama yalnızca `127.0.0.1:47474` adresini dinler. Tailscale bunu diğer cihazlara `https://<ad>.ts.net:8474` olarak açar ve isteği hangi cihazın yaptığını bildirir. iPhone bildirimi Apple üzerinden boş gider, içinde dosya adı veya metin olmaz.
 
