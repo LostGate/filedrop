@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aktar</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aktar">
+<meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131716" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Aktar</h1>
+    <p id="me"></p>
+  </div>
+  <button id="settings-open" class="quiet" hidden>Ayarlar</button>
+</header>
+
+<main>
+  <p id="alert" role="alert" hidden></p>
+
+  <div id="staged" hidden>
+    <span id="staged-label"></span>
+    <button id="staged-cancel" class="quiet">Vazgeç</button>
+  </div>
+
+  <section aria-label="Cihazlar"><ul id="devices"></ul></section>
+
+  <button id="push-on" hidden>Bir şey gelince bildirim al</button>
+
+  <section>
+    <div class="section-head">
+      <h2 id="inbox-title">Gelenler</h2>
+      <span>
+        <button id="folder-open" class="quiet" hidden>Klasörü aç</button>
+        <button id="clear" class="quiet" hidden>Listeyi temizle</button>
+      </span>
+    </div>
+    <ul id="inbox"></ul>
+    <p id="inbox-empty" class="empty"></p>
+  </section>
+
+  <section id="waiting-section" hidden>
+    <div class="section-head"><h2>Telefonda alınmayı bekleyenler</h2></div>
+    <ul id="waiting"></ul>
+  </section>
+</main>
+
+<input id="picker" type="file" multiple hidden>
+
+<dialog id="text-dialog">
+  <form method="dialog">
+    <h2 id="text-title"></h2>
+    <textarea id="text" rows="6" aria-label="Metin" placeholder="Metin veya bağlantı"></textarea>
+    <div class="actions">
+      <button value="cancel" class="quiet" formnovalidate>Vazgeç</button>
+      <button value="ok" class="primary">Gönder</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog">
+  <form id="settings-form">
+    <h2>Ayarlar</h2>
+    <label>Gelen dosyalar buraya kaydedilsin
+      <input name="folder" required spellcheck="false">
+    </label>
+    <label class="row"><input type="checkbox" name="copy_text"> Gelen metni panoya kopyala</label>
+    <label class="row"><input type="color" name="accent"> Vurgu rengi</label>
+    <div id="phone-address">
+      <span>Telefonda açılacak adres</span>
+      <code id="address"></code>
+      <button type="button" id="address-copy" class="quiet">Kopyala</button>
+    </div>
+    <p id="settings-error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="settings-cancel" class="quiet">Vazgeç</button>
+      <button class="primary">Kaydet</button>
+    </div>
+  </form>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

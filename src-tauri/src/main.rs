@@ -1,0 +1,180 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod net;
+mod push;
+mod send;
+mod server;
+mod store;
+
+use server::{App, Shared};
+use std::sync::Arc;
+use std::time::Duration;
+use store::{Item, Settings};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_winrt_notification::Toast;
+
+const HIDDEN: &str = "--gizli";
+
+fn toast(title: &str, text: &str, on_click: impl Fn() + Send + 'static) {
+    // Kurulu sürüm kendi kimliğiyle, geliştirme sürümü PowerShell kimliğiyle bildirir.
+    let id = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID } else { "dev.lostgate.aktar" };
+    let shown = Toast::new(id)
+        .title(title)
+        .text1(text)
+        .on_activated(move |_| {
+            on_click();
+            Ok(())
+        })
+        .show();
+    if let Err(e) = shown {
+        eprintln!("bildirim gösterilemedi: {e}");
+    }
+}
+
+fn on_receive(item: &Item, settings: &Settings) {
+    if let Some(text) = &item.text {
+        let copied = settings.copy_text && arboard::Clipboard::new().and_then(|mut c| c.set_text(text.clone())).is_ok();
+        let title = if copied { format!("{} metin gönderdi, panoda", item.from) } else { format!("{} metin gönderdi", item.from) };
+        toast(&title, &item.name, || {});
+    } else if let Some(path) = item.path.clone() {
+        toast(&format!("{} dosya gönderdi", item.from), &item.name, move || send::reveal(&path));
+    }
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn handle_args(app: &AppHandle, args: &[String]) -> bool {
+    let Some((to, files)) = send::parse_args(args) else { return false };
+    let shared = app.state::<Shared>().inner().clone();
+    tauri::async_runtime::spawn(async move {
+        match send::send_files(&shared, &to, files).await {
+            Ok(m) => toast("Gönderildi", &m, || {}),
+            Err(m) => toast("Gönderilemedi", &m, || {}),
+        }
+    });
+    true
+}
+
+/// Tailscale sonradan açılsa da yayını kurar, menü kısayollarını güncel tutar.
+async fn keep_published(app: Shared) {
+    let mut published = false;
+    let mut known: Vec<String> = vec![];
+    loop {
+        if let Some(t) = app.net.get().await {
+            if !published {
+                match net::publish().await {
+                    Ok(()) => published = true,
+                    Err(e) => eprintln!("yayın kurulamadı: {e}"),
+                }
+                // İlk istek sertifikayı hazırlatır; telefon beklemesin.
+                let _ = app.http.get(format!("{}/api/ping", t.me.url())).timeout(Duration::from_secs(60)).send().await;
+            }
+            let names: Vec<String> = t.peers.iter().map(|d| d.name.clone()).collect();
+            if names != known && !cfg!(debug_assertions) {
+                send::sync_send_to(&t.peers);
+                known = names;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(if published { 60 } else { 10 })).await;
+    }
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let store = store::Store::open(app.path().app_data_dir()?)?;
+    let first_run = store.read(|d| !d.autostart_done);
+    let shared: Shared = Arc::new(App {
+        net: net::Net::live(),
+        store,
+        http: reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build()?,
+        on_receive: Box::new(on_receive),
+    });
+    app.manage(shared.clone());
+
+    let listener = tauri::async_runtime::block_on(tokio::net::TcpListener::bind(("127.0.0.1", net::LOCAL_PORT)))
+        .map_err(|e| format!("{} portu kullanımda: {e}", net::LOCAL_PORT))?;
+    let router = server::router(shared.clone());
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = axum::serve(listener, router).await {
+            eprintln!("sunucu durdu: {e}");
+        }
+    });
+    tauri::async_runtime::spawn(keep_published(shared.clone()));
+
+    let autostart = app.autolaunch();
+    if first_run && !cfg!(debug_assertions) && autostart.enable().is_ok() {
+        shared.store.write(|d| d.autostart_done = true);
+    }
+
+    let args: Vec<String> = std::env::args().collect();
+    let sending = handle_args(app.handle(), &args);
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(send::local_url().parse()?))
+        .title("Aktar")
+        .inner_size(480.0, 720.0)
+        .min_inner_size(340.0, 480.0)
+        // Dosya bırakmayı sayfanın kendisi karşılar.
+        .disable_drag_drop_handler()
+        .on_navigation(|u| u.as_str().starts_with(&send::local_url()))
+        .visible(!sending && !args.iter().any(|a| a == HIDDEN))
+        .build()?;
+
+    let open = MenuItem::with_id(app, "open", "Aç", true, None::<&str>)?;
+    let folder = MenuItem::with_id(app, "folder", "Gelen klasörü", true, None::<&str>)?;
+    let auto = CheckMenuItem::with_id(app, "auto", "Windows ile başlat", true, autostart.is_enabled().unwrap_or(false), None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &folder, &auto, &quit])?;
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().ok_or("simge yok")?.clone())
+        .tooltip("Aktar")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, e| match e.id().as_ref() {
+            "open" => show(app),
+            "folder" => {
+                let dir = app.state::<Shared>().store.read(|d| d.settings.folder.clone());
+                let _ = std::fs::create_dir_all(&dir);
+                send::open(&dir);
+            }
+            "auto" => {
+                let a = app.autolaunch();
+                let _ = if a.is_enabled().unwrap_or(false) { a.disable() } else { a.enable() };
+                let _ = auto.set_checked(a.is_enabled().unwrap_or(false));
+            }
+            _ => app.exit(0),
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !handle_args(app, &args) {
+                show(app);
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
+        .on_window_event(|w, e| {
+            // Kapatmak uygulamayı tepside çalışır bırakır.
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
+        .setup(setup)
+        .run(tauri::generate_context!())
+        .expect("Aktar başlatılamadı");
+}
