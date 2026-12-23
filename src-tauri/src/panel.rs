@@ -9,6 +9,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Pencerenin boyutu. Panelin gölgesi için kenarlarda pay vardır.
@@ -23,6 +24,8 @@ const TICK: u32 = 40;
 const DWELL: u32 = 120;
 /// Panelden çıkınca kapanmadan önceki bekleme.
 const LEAVE: u32 = 450;
+/// Elinde dosyayla çıkan panelden vazgeçmiştir; daha çabuk çekilir.
+const LEAVE_CARRYING: u32 = 200;
 /// Tepsiden açılıp hiç dokunulmazsa.
 const UNTOUCHED: u32 = 6000;
 /// Kapanma animasyonu bitince pencere gizlenir.
@@ -49,11 +52,17 @@ struct Machine {
     away: u32,
     /// Esc ile kapanınca, köşeden ayrılmadan yeniden açılmasın.
     blocked: bool,
+    /// Dosya bırakılmadan dışarı çekildi: fare tuşu bırakılana kadar açılmasın.
+    declined: bool,
 }
 
 struct Input {
     corner: bool,
     inside: bool,
+    /// Fare tuşu basılı
+    pressed: bool,
+    /// Bir şey sürükleniyor
+    carrying: bool,
     hold: bool,
     open: bool,
     close: bool,
@@ -71,8 +80,11 @@ impl Machine {
         if !i.corner {
             self.blocked = false;
         }
+        if !i.pressed {
+            self.declined = false;
+        }
         if !self.open {
-            self.dwell = if i.corner && !self.blocked { self.dwell + TICK } else { 0 };
+            self.dwell = if i.corner && !self.blocked && !self.declined { self.dwell + TICK } else { 0 };
             if i.open || self.dwell >= DWELL {
                 *self = Machine { open: true, ..Default::default() };
                 return Action::Open;
@@ -90,8 +102,9 @@ impl Machine {
             self.away = 0;
         } else {
             self.away += TICK;
-            if self.away >= if self.entered { LEAVE } else { UNTOUCHED } {
-                *self = Machine::default();
+            let declined = self.entered && i.carrying;
+            if self.away >= if declined { LEAVE_CARRYING } else if self.entered { LEAVE } else { UNTOUCHED } {
+                *self = Machine { declined, ..Default::default() };
                 return Action::Close;
             }
         }
@@ -168,6 +181,10 @@ unsafe fn see_through(w: HWND) -> bool {
     GetLayeredWindowAttributes(w, None, Some(&mut alpha), Some(&mut flags)).is_ok() && flags.contains(LWA_ALPHA) && alpha == 0
 }
 
+fn pressed() -> bool {
+    unsafe { [VK_LBUTTON, VK_RBUTTON].iter().any(|k| GetAsyncKeyState(k.0 as i32) < 0) }
+}
+
 /// Bu noktada en üstte masaüstü mü duruyor? Tam ekran, büyütülmüş ya da
 /// köşeyi örten herhangi bir pencere varsa hayır.
 fn desktop_at(p: POINT, own: HWND) -> bool {
@@ -230,7 +247,7 @@ pub fn watch(window: WebviewWindow, app: Shared) {
                 r.bottom = r.bottom.min(r.top + s.px(height + 24.0));
                 contains(&r, p)
             });
-            match machine.step(Input { corner: at.is_some(), inside, hold, open, close }) {
+            match machine.step(Input { corner: at.is_some(), inside, pressed: pressed(), carrying: drag, hold, open, close }) {
                 Action::Open => {
                     let Some(s) = at.or(all.first().copied()) else { continue };
                     let r = s.window();
@@ -259,7 +276,7 @@ mod tests {
     use super::*;
 
     fn at(corner: bool, inside: bool) -> Input {
-        Input { corner, inside, hold: false, open: false, close: false }
+        Input { corner, inside, pressed: false, carrying: false, hold: false, open: false, close: false }
     }
     fn run(m: &mut Machine, ms: u32, i: impl Fn() -> Input) -> Vec<Action> {
         (0..ms / TICK).map(|_| m.step(i())).filter(|a| *a != Action::None).collect()
@@ -288,6 +305,22 @@ mod tests {
         assert!(run(&mut m, 2000, || at(true, false)).is_empty(), "Esc sonrası fare köşedeyken açılmamalı");
         m.step(at(false, false));
         assert_eq!(run(&mut m, 200, || at(true, false)), [Action::Open]);
+    }
+
+    #[test]
+    fn declined_until_the_file_is_let_go() {
+        let mut m = Machine::default();
+        let drag = |corner, inside| Input { pressed: true, carrying: true, ..at(corner, inside) };
+        assert_eq!(run(&mut m, 200, || drag(true, false)), [Action::Open]);
+        assert!(run(&mut m, 160, || drag(false, false)).is_empty(), "kenardan kısa taşma kapatmamalı");
+        assert_eq!(run(&mut m, 240, || drag(false, true)), []);
+        assert_eq!(run(&mut m, 240, || drag(false, false)), [Action::Close]);
+        assert!(run(&mut m, 3000, || drag(true, false)).is_empty(), "aynı dosyayla geri gelince açılmamalı");
+        // Başka bir uygulamanın üstünde sürükleme resmi kaybolabilir; tuş hâlâ basılı
+        m.step(Input { pressed: true, ..at(false, false) });
+        assert!(run(&mut m, 1000, || drag(true, false)).is_empty());
+        m.step(at(false, false));
+        assert_eq!(run(&mut m, 200, || drag(true, false)), [Action::Open], "yeni sürüklemede açılmalı");
     }
 
     #[test]

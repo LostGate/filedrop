@@ -34,7 +34,7 @@ Fotoğraflar'dan veya başka bir uygulamadan doğrudan göndermek için Kestirme
 ## Kullanım
 
 - **Paneli aç (bilgisayar):** fareyi masaüstünün sağ üst köşesine götür. Köşeyi bir uygulama örtüyorsa açılmaz. Fare çekilince ya da `Esc` ile kapanır. Tepsi simgesine tıklamak da açar.
-- **Gönder:** dosyayı üst kenarın sağına doğru sürükle, panel kendiliğinden açılır, cihazın üstüne bırak. Cihaza tıklayıp dosya seçmek ya da `Ctrl+V` ile yapıştırmak da olur. Yazı göndermek için kutuya yaz, sonra cihazı seç.
+- **Gönder:** dosyayı üst kenarın sağına doğru sürükle, panel kendiliğinden açılır, cihazın üstüne bırak. Vazgeçip dosyayı dışarı çekersen, o dosyayı bırakana kadar yeniden açılmaz. Cihaza tıklayıp dosya seçmek ya da `Ctrl+V` ile yapıştırmak da olur. Yazı göndermek için kutuya yaz, sonra cihazı seç.
 - **Dışarı al:** gelen dosyayı panelden tutup masaüstüne sürükle.
 - **Gezgin'den:** dosyaya sağ tık > Gönder > `FileDrop - cihaz`. Windows 11'de Gönder, "Diğer seçenekleri göster"in altındadır.
 - **Bilgisayara gelen** dosya `İndirilenler\FileDrop` klasörüne kaydedilir. Gelen metin panoya kopyalanır.
