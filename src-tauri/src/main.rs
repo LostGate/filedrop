@@ -19,6 +19,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_updater::UpdaterExt;
 use tauri_winrt_notification::Toast;
 
 const HIDDEN: &str = "--gizli";
@@ -97,13 +98,44 @@ async fn keep_published(app: Shared) {
     }
 }
 
+/// Günde bir kez GitHub'da daha yeni sürüm var mı diye bakar. Kurmak kullanıcının işi.
+async fn look_for_updates(app: AppHandle) {
+    loop {
+        let found = match app.updater() {
+            Ok(u) => u.check().await,
+            Err(e) => Err(e),
+        };
+        let wait = match found {
+            Ok(u) => {
+                *app.state::<Shared>().newer.lock().unwrap() = u.map(|u| u.version);
+                24 * 60
+            }
+            // Bilgisayar yeni açılmışken ağ hazır olmayabilir.
+            Err(e) => {
+                eprintln!("güncelleme denetlenemedi: {e}");
+                30
+            }
+        };
+        tokio::time::sleep(Duration::from_secs(wait * 60)).await;
+    }
+}
+
+/// İmzası bu uygulamanın anahtarıyla uyuşmayan dosya kurulmaz.
+async fn install_update(app: &AppHandle) -> Result<(), String> {
+    let e = |e: tauri_plugin_updater::Error| format!("Güncellenemedi: {e}");
+    match app.updater().map_err(e)?.check().await.map_err(e)? {
+        Some(u) => u.download_and_install(|_, _| {}, || {}).await.map_err(e),
+        None => Ok(()),
+    }
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let data = app.path().app_data_dir()?;
     let store = store::Store::open(if has(TRIAL) { data.join("deneme") } else { data })?;
     let first_run = store.read(|d| !d.autostart_done);
-    let (main, starter, owner) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
+    let (main, starter, owner, updating) = (app.handle().clone(), app.handle().clone(), app.handle().clone(), app.handle().clone());
     let shared: Shared = Arc::new(App {
         net: net::Net::live(),
         store,
@@ -118,6 +150,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 None => Ok(()),
             };
             a.is_enabled().unwrap_or(false)
+        }),
+        newer: Default::default(),
+        update: Box::new(move || {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let app = updating.clone();
+            tauri::async_runtime::spawn(async move { tx.send(install_update(&app).await) });
+            rx
         }),
         pick_folder: Box::new(move |start| {
             let (tx, rx) = tokio::sync::oneshot::channel();
@@ -146,6 +185,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     if !has(TRIAL) {
         tauri::async_runtime::spawn(keep_published(shared.clone()));
+        if !cfg!(debug_assertions) {
+            tauri::async_runtime::spawn(look_for_updates(app.handle().clone()));
+        }
     }
 
     let autostart = app.autolaunch();
@@ -213,6 +255,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|w, e| {
             // Kapatmak uygulamayı tepside çalışır bırakır.
             if let WindowEvent::CloseRequested { api, .. } = e {

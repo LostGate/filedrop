@@ -732,6 +732,7 @@ async function refresh() {
     state = await api("/api/state");
     paint(state.accent);
     for (const id of ["settings-open", "folder-open", "more"]) $(id).hidden = !state.local;
+    $("update-dot").hidden = !state.newer;
     renderDevices();
     if (!chosen && !document.body.classList.contains("dragging")) home();
     if (!document.body.classList.contains("dragging")) hint();
@@ -779,6 +780,8 @@ function renderSettings() {
   $("copy-text").checked = state.settings.copy_text;
   $("autostart").checked = state.autostart;
   $("add-open").disabled = !state.address;
+  $("update").hidden = !state.newer;
+  $("update-meta").textContent = `FileDrop ${state.newer}`;
   $("version").textContent = `FileDrop ${state.version}`;
   $("settings-error").textContent = "";
   $("accents").replaceChildren(...Object.entries(ACCENTS).map(([name, c]) => {
@@ -815,6 +818,19 @@ $("folder-pick").onclick = async () => {
   } catch (e) { $("settings-error").textContent = e.message; }
   $("folder-pick").disabled = false;
   hold("klasör", false);
+};
+$("update-go").onclick = async () => {
+  const b = $("update-go");
+  b.disabled = true;
+  b.textContent = t("İndiriliyor");
+  $("settings-error").textContent = "";
+  hold("güncelleme", true);
+  // Kurulunca uygulama kapanıp yeniden açılır; yanıt gelmemesi hata değildir.
+  try { await api("/api/update", { method: "POST" }); }
+  catch (e) { if (!(e instanceof TypeError)) $("settings-error").textContent = e.message; }
+  hold("güncelleme", false);
+  b.disabled = false;
+  b.textContent = t("Güncelle");
 };
 $("autostart").onchange = async () => {
   const on = $("autostart").checked;

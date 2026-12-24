@@ -1,12 +1,23 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "FileDrop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "dev.lostgate.filedrop",
   "build": { "frontendDist": "../ui" },
   "app": { "windows": [], "security": { "csp": null } },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhGOENFOThDQTIyQTE1QTkKUldTcEZTcWlqT21NankrbzVONno0dUo5dzdscXJoN2pvbUxuQW5EbUU5aEtkL0pMaFBwdXJ3YW0K",
+      "endpoints": ["https://github.com/LostGate/filedrop/releases/latest/download/latest.json"],
+      "windows": { "installMode": "quiet" }
+    }
+  },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
+    "publisher": "LostGate",
+    "copyright": "MIT License",
+    "shortDescription": "File and text drop between your own devices",
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Turkish"] } }

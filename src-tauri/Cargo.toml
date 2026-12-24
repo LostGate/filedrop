@@ -1,6 +1,9 @@
 [package]
 name = "filedrop"
-version = "0.3.0"
+version = "0.4.0"
+description = "File and text drop between your own devices, over Tailscale"
+license = "MIT"
+repository = "https://github.com/LostGate/filedrop"
 edition = "2021"
 
 [build-dependencies]
@@ -10,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 tauri-winrt-notification = "0.7"
 axum = { version = "0.8", features = ["multipart"] }
 tower-http = { version = "0.6", features = ["fs"] }

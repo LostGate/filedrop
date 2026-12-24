@@ -91,6 +91,8 @@ svg:not(.art) { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-line
 html:not(.panel) #more { display: none; }
 #more svg { transition: transform .25s cubic-bezier(.77, 0, .175, 1); }
 #more[aria-expanded=true] svg { transform: rotate(180deg); }
+#settings-open { position: relative; }
+#update-dot { position: absolute; top: 1px; right: 1px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2.5px var(--page); }
 #badge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent, #fff); font-size: 12px; line-height: 18px; text-align: center; }
 /* Kapalıyken ada yalnızca en son geleni gösterecek kadar uzar */
 .panel #lists { max-height: 340px; overflow: hidden; padding-top: 4px; scrollbar-width: none; }

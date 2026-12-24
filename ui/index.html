@@ -45,7 +45,7 @@
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg><b id="badge" hidden></b>
         </button>
         <button id="settings-open" class="round" aria-label="Ayarlar" title="Ayarlar" hidden>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg><i id="update-dot" hidden></i>
         </button>
       </div>
       <button id="push-on" class="tinted" hidden>Bir şey gelince bildirim al</button>
@@ -97,6 +97,11 @@
         </button>
         <h2>Ayarlar</h2>
       </header>
+      <div id="update" class="group" hidden>
+        <div class="line"><div class="grow">Yeni sürüm hazır<div id="update-meta" class="meta"></div></div>
+          <button id="update-go" class="pill solid">Güncelle</button>
+        </div>
+      </div>
       <div class="group">
         <div class="line"><div class="grow">Gelen dosyaların klasörü<div id="folder" class="meta"></div></div>
           <button id="folder-pick" class="link">Değiştir</button>

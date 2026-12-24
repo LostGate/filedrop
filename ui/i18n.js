@@ -34,6 +34,7 @@ const EN = {
   // Ayarlar
   "Gelen dosyaların klasörü": "Save received files to", "Değiştir": "Change", "Gelen metni panoya kopyala": "Copy received text to clipboard", "Windows ile başlat": "Start with Windows", "Renk": "Color",
   "Mavi": "Blue", "Mor": "Purple", "Pembe": "Pink", "Turuncu": "Orange", "Yeşil": "Green", "Turkuaz": "Teal", "Grafit": "Graphite",
+  "Yeni sürüm hazır": "Update available", "Güncelle": "Update", "İndiriliyor": "Downloading", "Güncellenemedi": "Couldn't update",
   // Bildirim
   "Fotoğraf: {0}": "Photo: {0}", "Video: {0}": "Video: {0}", "Sana bir şey gönderildi": "Something was sent to you", "{0}\nve {1} tane daha": "{0}\nand {1} more",
   // Sunucunun iletileri (server.rs)

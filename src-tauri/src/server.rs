@@ -30,6 +30,10 @@ pub struct App {
     pub consent: std::sync::Mutex<Option<String>>,
     /// Windows ile başlama ayarını okur, değer verilirse önce değiştirir.
     pub autostart: Box<dyn Fn(Option<bool>) -> bool + Send + Sync>,
+    /// Yayımlanmış daha yeni sürüm.
+    pub newer: std::sync::Mutex<Option<String>>,
+    /// Yeni sürümü indirip kurar; başarılı olursa uygulama kapanıp yeniden açılır.
+    pub update: Box<dyn Fn() -> oneshot::Receiver<Result<(), String>> + Send + Sync>,
     /// Klasör seçme penceresi; vazgeçilirse `None`.
     pub pick_folder: Box<dyn Fn(PathBuf) -> oneshot::Receiver<Option<PathBuf>> + Send + Sync>,
     /// Dosyayı farenin ucuna verir; bırakılınca sonucu bildirir.
@@ -105,6 +109,7 @@ pub fn router(app: Shared) -> Router {
         .route("/api/folder/open", post(folder_open))
         .route("/api/folder/pick", post(folder_pick))
         .route("/api/autostart", post(autostart))
+        .route("/api/update", post(update))
         .route("/api/setup", post(setup_step))
         .route("/api/qr", get(qr))
         .route("/api/panel", post(panel))
@@ -237,6 +242,7 @@ async fn state(State(app): State<Shared>, Extension(caller): Extension<Caller>) 
             "tailscale": t.is_some(),
             "setup": setup,
             "autostart": starts,
+            "newer": if is_local { app.newer.lock().unwrap().clone() } else { None },
             "version": env!("CARGO_PKG_VERSION"),
             "address": t.as_ref().map(|t| t.me.url()),
             "devices": devices,
@@ -649,6 +655,12 @@ async fn autostart(State(app): State<Shared>, Extension(c): Extension<Caller>, J
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn update(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Json<Value>> {
+    local(&c)?;
+    (app.update)().await.map_err(|_| bad("Güncellenemedi"))?.map_err(bad)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 /// Eksik adımı başlatır. Ne açılacağına sayfa değil, bu bilgisayarın durumu karar verir.
 async fn setup_step(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Json<Value>> {
     local(&c)?;
@@ -748,6 +760,12 @@ mod tests {
             panel: Default::default(),
             consent: Default::default(),
             autostart: Box::new(|on| on.unwrap_or(true)),
+            newer: Default::default(),
+            update: Box::new(|| {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(Ok(()));
+                rx
+            }),
             pick_folder: Box::new(|p| {
                 let (tx, rx) = oneshot::channel();
                 let _ = tx.send(Some(p.join("yeni")));
@@ -781,7 +799,7 @@ mod tests {
         let t = setup();
         let e = Body::empty;
         let turn = |r: axum::http::request::Builder| r.header("content-type", "application/json").body(Body::from(r#"{"on":false}"#));
-        for (method, uri) in [("GET", "/api/qr"), ("POST", "/api/setup"), ("POST", "/api/folder/pick")] {
+        for (method, uri) in [("GET", "/api/qr"), ("POST", "/api/setup"), ("POST", "/api/folder/pick"), ("POST", "/api/update")] {
             assert_eq!(call(&t, remote(method, uri, "100.0.0.2").body(e())).await.0, 403, "{uri}");
         }
         assert_eq!(call(&t, turn(remote("POST", "/api/autostart", "100.0.0.2"))).await.0, 403);
