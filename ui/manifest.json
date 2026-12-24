@@ -1,7 +1,6 @@
 {
   "name": "FileDrop",
   "short_name": "FileDrop",
-  "lang": "tr",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f6f5",

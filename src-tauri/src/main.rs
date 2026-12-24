@@ -1,18 +1,21 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod drag;
+mod lang;
 mod net;
 mod panel;
+mod pick;
 mod push;
 mod send;
 mod server;
 mod store;
 
+use lang::say;
 use server::{App, Shared};
 use std::sync::Arc;
 use std::time::Duration;
 use store::{Item, Settings};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
@@ -41,10 +44,10 @@ fn toast(title: &str, text: &str, on_click: impl Fn() + Send + 'static) {
 fn on_receive(item: &Item, settings: &Settings) {
     if let Some(text) = &item.text {
         let copied = settings.copy_text && arboard::Clipboard::new().and_then(|mut c| c.set_text(text.clone())).is_ok();
-        let title = if copied { format!("{} metin gönderdi, panoda", item.from) } else { format!("{} metin gönderdi", item.from) };
-        toast(&title, &item.name, || {});
+        let what = if copied { say("metin gönderdi, panoda", "sent text, copied to clipboard") } else { say("metin gönderdi", "sent text") };
+        toast(&format!("{} {what}", item.from), &item.name, || {});
     } else if let Some(path) = item.path.clone() {
-        toast(&format!("{} dosya gönderdi", item.from), &item.name, move || send::reveal(&path));
+        toast(&format!("{} {}", item.from, say("dosya gönderdi", "sent a file")), &item.name, move || send::reveal(&path));
     }
 }
 
@@ -57,8 +60,8 @@ fn handle_args(app: &AppHandle, args: &[String]) -> bool {
     let shared = app.state::<Shared>().inner().clone();
     tauri::async_runtime::spawn(async move {
         match send::send_files(&shared, &to, files).await {
-            Ok(m) => toast("Gönderildi", &m, || {}),
-            Err(m) => toast("Gönderilemedi", &m, || {}),
+            Ok(m) => toast(say("Gönderildi", "Sent"), &m, || {}),
+            Err(m) => toast(say("Gönderilemedi", "Not sent"), &m, || {}),
         }
     });
     true
@@ -72,11 +75,17 @@ async fn keep_published(app: Shared) {
         if let Some(t) = app.net.get().await {
             if !published {
                 match net::publish().await {
-                    Ok(()) => published = true,
-                    Err(e) => eprintln!("yayın kurulamadı: {e}"),
+                    Ok(()) => {
+                        published = true;
+                        *app.consent.lock().unwrap() = None;
+                    }
+                    Err(net::Unpublished::NeedsConsent(link)) => *app.consent.lock().unwrap() = Some(link),
+                    Err(net::Unpublished::Failed(e)) => eprintln!("yayın kurulamadı: {e}"),
                 }
-                // İlk istek sertifikayı hazırlatır; telefon beklemesin.
-                let _ = app.http.get(format!("{}/api/ping", t.me.url())).timeout(Duration::from_secs(60)).send().await;
+                if published {
+                    // İlk istek sertifikayı hazırlatır; telefon beklemesin.
+                    let _ = app.http.get(format!("{}/api/ping", t.me.url())).timeout(Duration::from_secs(60)).send().await;
+                }
             }
             let names: Vec<String> = t.peers.iter().map(|d| d.name.clone()).collect();
             if names != known && !cfg!(debug_assertions) {
@@ -94,12 +103,28 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data = app.path().app_data_dir()?;
     let store = store::Store::open(if has(TRIAL) { data.join("deneme") } else { data })?;
     let first_run = store.read(|d| !d.autostart_done);
-    let main = app.handle().clone();
+    let (main, starter, owner) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
     let shared: Shared = Arc::new(App {
         net: net::Net::live(),
         store,
         http: reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build()?,
         panel: Default::default(),
+        consent: Default::default(),
+        autostart: Box::new(move |on| {
+            let a = starter.autolaunch();
+            let _ = match on {
+                Some(true) => a.enable(),
+                Some(false) => a.disable(),
+                None => Ok(()),
+            };
+            a.is_enabled().unwrap_or(false)
+        }),
+        pick_folder: Box::new(move |start| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let hwnd = owner.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+            std::thread::spawn(move || tx.send(pick::folder(hwnd, &start)));
+            rx
+        }),
         on_receive: Box::new(on_receive),
         drag_out: Box::new(move |path| {
             let (tx, rx) = tokio::sync::oneshot::channel();
@@ -153,11 +178,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     panel::watch(window, shared.clone());
 
-    let open = MenuItem::with_id(app, "open", "Aç", true, None::<&str>)?;
-    let folder = MenuItem::with_id(app, "folder", "Gelen klasörü", true, None::<&str>)?;
-    let auto = CheckMenuItem::with_id(app, "auto", "Windows ile başlat", true, autostart.is_enabled().unwrap_or(false), None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &folder, &auto, &quit])?;
+    let open = MenuItem::with_id(app, "open", say("Aç", "Open"), true, None::<&str>)?;
+    let folder = MenuItem::with_id(app, "folder", say("Gelen klasörü", "Received files"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", say("Çıkış", "Quit"), true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &folder, &quit])?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().ok_or("simge yok")?.clone())
         .tooltip("FileDrop")
@@ -169,11 +193,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 let dir = app.state::<Shared>().store.read(|d| d.settings.folder.clone());
                 let _ = std::fs::create_dir_all(&dir);
                 send::open(&dir);
-            }
-            "auto" => {
-                let a = app.autolaunch();
-                let _ = if a.is_enabled().unwrap_or(false) { a.disable() } else { a.enable() };
-                let _ = auto.set_checked(a.is_enabled().unwrap_or(false));
             }
             _ => app.exit(0),
         })

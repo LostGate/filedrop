@@ -1,7 +1,7 @@
 "use strict";
 /* Bütün görseller burada: cihaz çizimleri, dosya simgeleri ve düğme işaretleri. */
 
-const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+const DEFS = `<svg width="0" height="0" class="defs" aria-hidden="true"><defs>
 <linearGradient id="i-page" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e8ecf2"/></linearGradient>
 <linearGradient id="i-fold" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#fff"/><stop offset="1" stop-color="#c3cad6"/></linearGradient>
 <linearGradient id="i-sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5cc2ff"/><stop offset="1" stop-color="#c9f0ff"/></linearGradient>
@@ -23,7 +23,7 @@ const DEVICES = {
   desktop: `<path fill="#8c9098" d="M24 40h8l.7 7h-9.400z"/><rect x="18.500" y="46.500" width="19" height="1.900" rx=".9" fill="#c6c9cf"/><rect x="4.500" y="9" width="47" height="31.500" rx="2.800" fill="#a9adb5"/><rect x="5.200" y="9.700" width="45.600" height="30.100" rx="2.200" fill="#000"/>${screen(6.4, 10.9, 43.2, 27.7, 1.2, "i-sd")}${checkOn(28, 24.7, 1.4)}`,
 };
 
-const page = (mark) => `<path fill="url(#i-page)" d="M9.500 2h14L33 11.500V35a3 3 0 0 1-3 3H9.500a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z"/><path fill="url(#i-fold)" d="M23.500 2 33 11.500h-6.500a3 3 0 0 1-3-3z"/>${mark}`;
+const page = (mark) => `<path fill="url(#i-page)" stroke="#1c2433" stroke-opacity=".16" stroke-width=".7" d="M9.500 2h14L33 11.500V35a3 3 0 0 1-3 3H9.500a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3z"/><path fill="url(#i-fold)" d="M23.500 2 33 11.500h-6.500a3 3 0 0 1-3-3z"/>${mark}`;
 const tile = (fill, mark) => `<rect x="2" y="2" width="36" height="36" rx="9" fill="${fill}"/>${mark}`;
 const lines = (c, ...w) => w.map((x, i) => `<rect x="11.500" y="${15 + i * 4.2}" width="${x}" height="1.900" rx=".95" fill="${c}"/>`).join("");
 const FILES = {
@@ -52,6 +52,7 @@ const KIND_OF = Object.fromEntries(Object.entries(KINDS).flatMap(([k, list]) => 
 const kindOf = (name) => KIND_OF[name.split(".").pop().toLowerCase()] ?? "other";
 
 const SIGNS = {
+  chevron: `<path d="M12 4l-6 6 6 6"/>`,
   check: `<path d="M12.500 24.500l7.500 7.500L36 15.500"/>`,
   cross: `<path d="M15 15l18 18M33 15L15 33"/>`,
   folder: `<path d="M3 6.700A1.700 1.700 0 0 1 4.700 5h2.900c.5 0 .9.200 1.200.5l1 1.100c.3.300.7.500 1.200.500h4.300A1.700 1.700 0 0 1 17 8.800v5.500a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 14.300z"/>`,

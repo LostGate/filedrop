@@ -22,12 +22,12 @@ const size = (b) => {
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (b >= 1000 && i < 4) { b /= 1000; i++; }
-  return `${b.toLocaleString("tr", { maximumFractionDigits: i > 1 ? 1 : 0 })} ${u[i]}`;
+  return `${b.toLocaleString(navigator.language, { maximumFractionDigits: i > 1 ? 1 : 0 })} ${u[i]}`;
 };
 const when = (s) => {
   const d = new Date(s * 1000);
   const today = d.toDateString() === new Date().toDateString();
-  return d.toLocaleString("tr", today ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
+  return d.toLocaleString(navigator.language, today ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
 };
 const isLink = (t) => /^https?:\/\/\S+$/i.test((t || "").trim());
 const isImage = (n) => /\.(jpe?g|png|gif|webp|avif)$/i.test(n);
@@ -45,7 +45,7 @@ async function api(url, opts = {}) {
   if (opts.json) opts = { ...opts, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(opts.json) };
   const r = await fetch(url, opts);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `Hata ${r.status}`);
+  if (!r.ok) throw new Error(t(j.error || "Hata {0}", r.status));
   return j;
 }
 const act = (url, method = "POST") => api(url, { method }).catch((e) => notify(e.message));
@@ -86,29 +86,69 @@ if (PANEL) {
     resized = setTimeout(() => api("/api/panel", { json: { height } }).catch(() => {}), 60);
   };
   const watch = new ResizeObserver(() => Island.pose());
-  for (const id of ["under", "settings", "tools", "notice"]) watch.observe($(id));
+  for (const id of ["under", "settings", "add", "setup", "tools", "notice"]) watch.observe($(id));
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (staged || $("text").value) return cancelStage();
-    if (!$("settings").hidden) return view("home");
+    if (chosen) return goBack();
     api("/api/panel", { json: { close: true } }).catch(() => {});
   });
-  const typing = () => hold("yazı", document.hasFocus() && !!document.activeElement?.matches("textarea, #folder"));
+  const typing = () => hold("yazı", document.hasFocus() && !!document.activeElement?.matches("textarea"));
   for (const e of ["focusin", "focusout"]) addEventListener(e, () => setTimeout(typing));
   for (const e of ["focus", "blur"]) addEventListener(e, () => setTimeout(typing));
 }
 
-/** İki görünüm arasında geçer. */
+/* Görünümler. Kurulum eksikse ana görünümün yerini eksik adım alır;
+   ayarları ve oradan telefon eklemeyi kullanıcı kendisi açar (`chosen`). */
+const VIEWS = ["home", "setup", "add", "settings"];
+let chosen = false;
+let guiding = null; // Hiç cihaz yokken açılan rehber "Bitti" denene kadar kalır.
+const STEPS = {
+  missing: ["Önce Tailscale gerekli", "Cihazlarını birbirine o bağlar. Kişisel kullanımda ücretsizdir.", "Tailscale'i indir"],
+  off: ["Tailscale kapalı", "Açıp giriş yapınca cihazların burada görünür.", "Tailscale'i aç"],
+  consent: ["Bir izin kaldı", "Diğer cihazların bağlanabilmesi için Tailscale hesabında bir kez izin ver.", "İzin sayfasını aç"],
+};
 function view(id) {
-  for (const v of ["home", "settings"]) $(v).hidden = v !== id;
+  for (const v of VIEWS) $(v).hidden = v !== id;
   if (PANEL) Island.pose();
 }
+function home() {
+  chosen = false;
+  if (!PANEL || !state) return view("home");
+  const step = STEPS[state.setup];
+  if (step) {
+    [$("setup-title").textContent, $("setup-text").textContent, $("setup-go").textContent] = step.map((s) => t(s));
+    return view("setup");
+  }
+  guiding ??= !state.devices.length;
+  if (!guiding) return view("home");
+  renderAdd("Bitti");
+  view("add");
+}
+function goBack() {
+  if (!$("add").hidden && chosen) return openSettings();
+  if (!chosen) guiding = false;
+  home();
+}
+$("setup-go").onclick = () => {
+  $("setup-error").textContent = "";
+  api("/api/setup", { method: "POST" }).catch((e) => ($("setup-error").textContent = e.message));
+};
+function renderAdd(back) {
+  if ($("add-close").dataset.label !== back) {
+    $("add-close").dataset.label = back;
+    $("add-close").replaceChildren(...(back === "Geri" ? [sign("chevron")] : []), t(back));
+  }
+  $("address").textContent = (state.address ?? "").replace("https://", "");
+  if ($("qr").dataset.of !== state.address) { $("qr").dataset.of = state.address; $("qr").src = `/api/qr?${encodeURIComponent(state.address)}`; }
+}
+$("add-close").onclick = goBack;
 
 /* ---------- Gönderme ---------- */
 
 // Bilgisayara doğrudan gider; telefon için bu bilgisayarda bekletilir.
 const target = (d, kind) => (d.url ? `${d.url}/api/${kind}` : `/api/outbox/${kind}`);
-const unreachable = (d) => (d.url ? `${pretty(d.name)} yanıt vermiyor. Orada FileDrop açık mı?` : "Bağlantı koptu");
+const unreachable = (d) => (d.url ? t("{0} yanıt vermiyor. Orada FileDrop açık mı?", pretty(d.name)) : t("Bağlantı koptu"));
 
 function upload(d, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -120,8 +160,8 @@ function upload(d, file, onProgress) {
     x.upload.onprogress = (e) => onProgress(e.loaded);
     x.onload = () => {
       if (x.status < 300) return resolve();
-      let msg = `Hata ${x.status}`;
-      try { msg = JSON.parse(x.responseText).error || msg; } catch {}
+      let msg = t("Hata {0}", x.status);
+      try { msg = t(JSON.parse(x.responseText).error) || msg; } catch {}
       reject(new Error(x.status === 502 ? unreachable(d) : msg));
     };
     x.onerror = () => reject(new Error(unreachable(d)));
@@ -136,37 +176,37 @@ function setStatus(id, s) {
   if (!s.busy) setTimeout(() => { if (status.get(id) === s) { status.delete(id); renderDevices(); } }, 2600);
 }
 
-const titleOf = (files) => (files.length > 1 ? `${files.length} dosya` : files[0].name);
+const titleOf = (files) => (files.length > 1 ? t("{0} dosya", files.length) : files[0].name);
 /** `at` ve `v`: dosyanın bırakıldığı yer ve o andaki hızı. */
 async function sendFiles(d, files, at, v) {
   files = [...files];
   if (!files.length) return;
-  if (status.get(d.id)?.busy) return notify(`${pretty(d.name)} için süren aktarım bitince tekrar dene`);
+  if (status.get(d.id)?.busy) return notify(t("{0} için süren aktarım bitince tekrar dene", pretty(d.name)));
   const total = files.reduce((s, f) => s + f.size, 0) || 1;
   const title = titleOf(files);
   let done = 0, sent = 0;
   const errors = new Map(); // ileti -> dosya sayısı
   let lock = null;
-  setStatus(d.id, { busy: true, progress: 0, text: "Gönderiliyor" });
+  setStatus(d.id, { busy: true, progress: 0, text: t("Gönderiliyor") });
   if (PANEL) Island.send(d.id, at === "staged" ? null : portrait(files), title, pretty(d.name), at === "staged" ? null : at, v);
   else fly(files, d.id);
   try { lock = await navigator.wakeLock?.request("screen"); } catch {}
   for (const f of files) {
     const show = (n) => {
       const p = Math.min((done + n) / total, 1);
-      const percent = `%${Math.round(p * 100)}`;
-      setStatus(d.id, { busy: true, progress: p, text: percent });
-      if (PANEL) Island.progress(d.id, p, `${pretty(d.name)} · ${percent}`);
+      const text = percent(Math.round(p * 100));
+      setStatus(d.id, { busy: true, progress: p, text });
+      if (PANEL) Island.progress(d.id, p, `${pretty(d.name)} · ${text}`);
     };
     try { await upload(d, f, show); sent++; } catch (e) { errors.set(e.message, (errors.get(e.message) ?? 0) + 1); }
     done += f.size;
     show(0);
   }
   lock?.release().catch(() => {});
-  const text = errors.size ? (sent ? `${sent}/${files.length} gitti` : "Gitmedi") : d.url ? "Gönderildi" : "Telefonda bekliyor";
+  const text = errors.size ? (sent ? t("{0}/{1} gitti", sent, files.length) : t("Gitmedi")) : t(d.url ? "Gönderildi" : "Telefonda bekliyor");
   setStatus(d.id, errors.size ? { failed: true, text } : { done: true, text });
   if (PANEL) errors.size ? Island.fail(d.id, title, text) : Island.land(d.id, title, text);
-  if (errors.size) notify([...errors].map(([m, n]) => (files.length > 1 ? `${n} dosya: ${m}` : m)).join("\n"));
+  if (errors.size) notify([...errors].map(([m, n]) => (files.length > 1 ? t("{0} dosya: {1}", n, m) : m)).join("\n"));
   refresh();
 }
 
@@ -178,13 +218,13 @@ async function sendText(d, text) {
   }
   try {
     await api(target(d, "text"), { json: { text, to: d.id } });
-    setStatus(d.id, { done: true, text: "Gönderildi" });
-    if (PANEL) Island.land(d.id, title, "Gönderildi");
+    setStatus(d.id, { done: true, text: t("Gönderildi") });
+    if (PANEL) Island.land(d.id, title, t("Gönderildi"));
     if ($("text").value === text) $("text").value = "";
     refresh();
   } catch (e) {
-    setStatus(d.id, { failed: true, text: "Gitmedi" });
-    if (PANEL) Island.fail(d.id, title, "Gitmedi");
+    setStatus(d.id, { failed: true, text: t("Gitmedi") });
+    if (PANEL) Island.fail(d.id, title, t("Gitmedi"));
     notify(e instanceof TypeError ? unreachable(d) : e.message); // Yazı kutuda kalır.
   }
   hint();
@@ -192,13 +232,13 @@ async function sendText(d, text) {
 
 function hint() {
   const text = $("text").value.trim();
-  const what = staged ? (staged.length > 1 ? `${staged.length} dosya` : staged[0].name) : text ? "Yazı" : null;
+  const what = staged ? titleOf(staged) : text ? t("Yazı") : null;
   document.body.classList.toggle("staging", !!what);
   $("cancel").hidden = !what;
-  $("hint").textContent = what ? (PANEL ? "Cihaz seç" : `${what.length > 28 ? `${what.slice(0, 27)}…` : what} hazır, cihaz seç`)
-    : !state ? "" : !state.tailscale ? "Tailscale kapalı"
-    : !state.devices.length ? "Tailscale hesabında başka cihaz yok"
-    : PANEL ? "" : "Göndermek için cihaza dokun";
+  $("hint").textContent = what ? (PANEL ? t("Cihaz seç") : t("{0} hazır, cihaz seç", what.length > 28 ? `${what.slice(0, 27)}…` : what))
+    : !state ? "" : !state.tailscale ? t("Tailscale kapalı")
+    : !state.devices.length ? t("Tailscale hesabında başka cihaz yok")
+    : PANEL ? "" : t("Göndermek için cihaza dokun");
   if (PANEL) Island.pose();
 }
 function stage(files, at, v) {
@@ -260,7 +300,7 @@ addEventListener("dragover", (e) => {
   e.dataTransfer.dropEffect = "copy";
   if (!document.body.classList.contains("dragging")) {
     document.body.classList.add("dragging");
-    if (!$("settings").hidden) view("home");
+    home();
   }
   const at = { x: e.clientX, y: e.clientY }, now = performance.now();
   const dt = trail ? (now - trail.now) / 1000 : 0;
@@ -281,7 +321,7 @@ addEventListener("drop", (e) => {
   e.preventDefault();
   const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.());
   const files = [...e.dataTransfer.files].filter((_, i) => !entries[i]?.isDirectory);
-  if (files.length < e.dataTransfer.files.length) notify("Klasör gönderilemiyor. Önce zip yap, sonra bırak.");
+  if (files.length < e.dataTransfer.files.length) notify(t("Klasör gönderilemiyor. Önce zip yap, sonra bırak."));
   const d = over && device(over), at = { x: e.clientX, y: e.clientY }, v = trail?.v;
   if (files.length && d) sendFiles(d, files, at, v);
   else if (files.length) stage(files, at, v);
@@ -344,9 +384,9 @@ async function copy(text, button) {
   try {
     await navigator.clipboard.writeText(text);
     const old = [...button.childNodes];
-    button.replaceChildren(button.classList.contains("round") ? sign("done") : "Kopyalandı");
+    button.replaceChildren(button.classList.contains("round") ? sign("done") : t("Kopyalandı"));
     setTimeout(() => button.replaceChildren(...old), 1500);
-  } catch { notify("Kopyalanamadı"); }
+  } catch { notify(t("Kopyalanamadı")); }
 }
 
 const BIG = 300e6; // Üstü belleğe alınmaz, tarayıcının indiricisine bırakılır.
@@ -411,23 +451,24 @@ function peek(i) {
   else if (kind === "image" || PLAYED.test(i.name)) {
     const tag = kind === "image" ? "img" : /\.(mp4|m4v|mov)$/i.test(i.name) ? "video" : "audio";
     const n = el(tag, tag === "img" ? { alt: "" } : { controls: true, playsInline: true, preload: "metadata" });
-    n.onerror = () => art("Bu dosya burada gösterilemedi. Kaydedip açabilirsin.");
+    n.onerror = () => art(t("Bu dosya burada gösterilemedi. Kaydedip açabilirsin."));
     n.src = src();
     box.replaceChildren(n);
   } else if (/\.pdf$/i.test(i.name)) {
-    art("Açılıyor…");
-    showPdf(box, file).catch((e) => $("peek").open && art(e.name === "PasswordException" ? "Bu PDF parolalı. Kaydedip açabilirsin." : "Bu PDF burada gösterilemedi. Kaydedip açabilirsin."));
+    art(t("Açılıyor…"));
+    showPdf(box, file).catch((e) => $("peek").open && art(t(e.name === "PasswordException" ? "Bu PDF parolalı. Kaydedip açabilirsin." : "Bu PDF burada gösterilemedi. Kaydedip açabilirsin.")));
   } else if (WRITTEN.test(i.name)) {
-    showWritten(box, file).catch(() => art("Bu dosya burada gösterilemedi. Kaydedip açabilirsin."));
-  } else art("Bu tür burada gösterilemiyor. Kaydedip açabilirsin.");
+    showWritten(box, file).catch(() => art(t("Bu dosya burada gösterilemedi. Kaydedip açabilirsin.")));
+  } else art(t("Bu tür burada gösterilemiyor. Kaydedip açabilirsin."));
   $("peek").classList.toggle("tall", /\.pdf$/i.test(i.name));
   $("peek-name").textContent = i.text != null ? "" : i.name;
   $("peek-meta").textContent = [pretty(i.from), i.text == null && size(i.size)].filter(Boolean).join(" · ");
   const keep = () => { if (ready.has(i.id)) return shareItem(i); $("peek").close(); fetchItem(i); };
-  $("peek-save").textContent = i.text == null && !office ? "Kaydet" : office || isLink(i.text) ? "Aç" : "Kopyala";
+  $("peek-save").textContent = t(i.text == null && !office ? "Kaydet" : office || isLink(i.text) ? "Aç" : "Kopyala");
   $("peek-save").onclick = (e) => (office ? window.open(viewUrl(i), "_blank") : i.text == null ? keep() : isLink(i.text) ? window.open(i.text.trim(), "_blank", "noopener") : copy(i.text, e.currentTarget));
-  $("peek-more").hidden = !office;
-  $("peek-more").onclick = keep;
+  $("peek-more").hidden = !office && !isLink(i.text);
+  $("peek-more").textContent = t(office ? "Kaydet" : "Kopyala");
+  $("peek-more").onclick = (e) => (office ? keep() : copy(i.text, e.currentTarget));
   $("peek").showModal();
 }
 
@@ -437,7 +478,7 @@ async function showWritten(box, file) {
   // Eski Türkçe Windows dosyaları UTF-8 değildir. Kesilen son harf sayılmaz.
   if (text.slice(0, -1).includes("\ufffd")) text = new TextDecoder("windows-1254").decode(raw);
   box.replaceChildren(el("pre", { className: "code", textContent: text }));
-  if (file.size > LONG) box.append(cannot("Yalnızca baş tarafı gösteriliyor."));
+  if (file.size > LONG) box.append(cannot(t("Yalnızca baş tarafı gösteriliyor.")));
 }
 
 /** PDF'in bütün sayfaları. Yalnızca ekrana yakın olanlar çizilir, telefonun belleği dolmaz. */
@@ -452,7 +493,7 @@ async function showPdf(box, file) {
   const doc = await task.promise, one = (await doc.getPage(1)).getViewport({ scale: 1 });
   if (ended) return;
   const sheets = Array.from({ length: doc.numPages }, (_, n) => {
-    const c = el("canvas", { className: "sheet", ariaLabel: `Sayfa ${n + 1}`, role: "img" });
+    const c = el("canvas", { className: "sheet", ariaLabel: t("Sayfa {0}", n + 1), role: "img" });
     c.style.aspectRatio = `${one.width} / ${one.height}`;
     return c;
   });
@@ -495,7 +536,7 @@ async function fetchItem(i, quiet = false) {
   renderInbox();
   try {
     const r = await fetch(url);
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Hata ${r.status}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || t("Hata {0}", r.status));
     const reader = r.body.getReader();
     const parts = [];
     let got = 0;
@@ -507,13 +548,13 @@ async function fetchItem(i, quiet = false) {
       downloading.set(i.id, Math.round((got / (i.size || 1)) * 100));
       renderInbox();
     }
-    if (got !== i.size) throw new Error("İndirme yarıda kaldı");
+    if (got !== i.size) throw new Error(t("İndirme yarıda kaldı"));
     const file = asFile(i, new Blob(parts));
     ready.set(i.id, file);
     if (i.size <= LIMIT) await (await box())?.put(new URL(url, location.origin).href, new Response(file)).catch(() => {});
   } catch (e) {
     if (quiet) failed.add(i.id);
-    else notify(e instanceof TypeError ? "Bağlantı koptu, tekrar dene" : e.message);
+    else notify(e instanceof TypeError ? t("Bağlantı koptu, tekrar dene") : t(e.message));
   }
   downloading.delete(i.id);
   renderInbox();
@@ -535,7 +576,7 @@ async function shareItem(i) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return;
   }
-  try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") notify("Kaydetme ekranı açılamadı"); }
+  try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") notify(t("Kaydetme ekranı açılamadı")); }
 }
 
 async function removeItem(i) {
@@ -549,12 +590,15 @@ const iconButton = (name, label, onclick) => el("button", { className: "round sm
 const button = (label, onclick, props = {}) => el("button", { textContent: label, onclick, className: "pill", ...props });
 
 const seen = new Set();
+const photos = new Map(); // Telefonda inmiş fotoğrafların küçük resim adresi
 let first = true;
 function row(i, meta, buttons) {
   const thumb = el("div", { className: "thumb" });
+  const mine = ready.get(i.id);
   if (i.text != null) thumb.append(fileArt(isLink(i.text) ? "link" : "note"));
-  else if (state.local && !i.peerId && isImage(i.name) && i.size < 20e6) {
-    const img = el("img", { src: `/api/received/${i.id}/file`, alt: "", loading: "lazy", draggable: false });
+  else if (isImage(i.name) && i.size < 20e6 && (mine || (state.local && !i.peerId))) {
+    if (mine && !photos.has(i.id)) photos.set(i.id, URL.createObjectURL(mine));
+    const img = el("img", { src: photos.get(i.id) ?? `/api/received/${i.id}/file`, alt: "", loading: "lazy", draggable: false });
     img.onerror = () => { thumb.className = "thumb"; thumb.replaceChildren(fileArt(kindOf(i.name))); };
     thumb.classList.add("photo");
     thumb.append(img);
@@ -568,7 +612,7 @@ function row(i, meta, buttons) {
 
 if (PANEL) {
   $("folder-open").className = "link";
-  $("folder-open").textContent = "Klasörü aç";
+  $("folder-open").textContent = t("Klasörü aç");
   const head = $("folder-open").closest(".head");
   $("lists").firstElementChild.append(el("div", { className: "foot" }, $("folder-open"), $("clear")));
   head.remove();
@@ -585,24 +629,25 @@ function draw(id, key, nodes) {
 
 function renderInbox() {
   $("inbox-empty").hidden = inbox.length > 0;
-  $("inbox-empty").textContent = state?.local ? "Henüz bir şey gelmedi." : "Sana gönderilmiş bir şey yok.";
+  for (const [id, url] of photos) if (!ready.has(id)) { URL.revokeObjectURL(url); photos.delete(id); }
   draw("inbox", [inbox, [...ready.keys()], [...downloading]], () => inbox.map((i) => {
-    const meta = [pretty(i.from), when(i.at), i.text == null && size(i.size)].filter(Boolean).join(" · ");
+    const meta = [pretty(i.from), i.text == null && size(i.size), when(i.at)].filter(Boolean).join(" · ");
     const open = () => act(`/api/received/${i.id}/open`);
     const b = [];
     if (i.text != null) {
-      if (isLink(i.text)) b.push(iconButton("open", "Aç", () => (state.local ? open() : window.open(i.text.trim(), "_blank", "noopener"))));
-      b.push(iconButton("copy", "Kopyala", (e) => copy(i.text, e.currentTarget)));
+      if (isLink(i.text)) b.push(iconButton("open", t("Aç"), () => (state.local ? open() : window.open(i.text.trim(), "_blank", "noopener"))));
+      // Telefonda yer dar: bağlantı açılır, kopyalaması önizlemede.
+      if (state.local || !isLink(i.text)) b.push(iconButton("copy", t("Kopyala"), (e) => copy(i.text, e.currentTarget)));
     } else if (state.local) {
-      b.push(iconButton("folder", "Klasörde göster", open));
+      b.push(iconButton("folder", t("Klasörde göster"), open));
     } else if (downloading.has(i.id)) {
-      b.push(button(`%${downloading.get(i.id)}`, null, { disabled: true }));
+      b.push(button(percent(downloading.get(i.id)), null, { disabled: true }));
     } else if (ready.has(i.id)) {
-      b.push(button("Aç", () => peek(i), { className: "pill solid" }));
+      b.push(button(t("Aç"), () => peek(i), { className: "pill solid" }));
     } else {
-      b.push(button("Aç", () => (direct(i) ? peek(i) : fetchItem(i))));
+      b.push(button(t("Aç"), () => (direct(i) ? peek(i) : fetchItem(i))));
     }
-    if (!state.local) b.push(iconButton("trash", "Sil", () => removeItem(i)));
+    if (!state.local) b.push(iconButton("trash", t("Sil"), () => removeItem(i)));
     const li = row(i, meta, b);
     if (state.local && i.text == null) draggable(li, i);
     if (!state.local && (i.text != null || ready.has(i.id) || direct(i))) for (const c of [".thumb", ".body"]) li.querySelector(c).onclick = () => peek(i);
@@ -635,7 +680,7 @@ function renderDevices() {
     li.classList.toggle("done", !!s?.done);
     li.style.setProperty("--p", s?.progress ?? 0);
     li.querySelector("button").disabled = off;
-    li.querySelector(".meta").textContent = (PANEL ? null : s?.text) ?? (off ? "Çevrimdışı" : "");
+    li.querySelector(".meta").textContent = (PANEL ? null : s?.text) ?? (off ? t("Çevrimdışı") : "");
   });
   if (PANEL) Island.devices(state.devices, cardOf);
 }
@@ -688,6 +733,7 @@ async function refresh() {
     paint(state.accent);
     for (const id of ["settings-open", "folder-open", "more"]) $(id).hidden = !state.local;
     renderDevices();
+    if (!chosen && !document.body.classList.contains("dragging")) home();
     if (!document.body.classList.contains("dragging")) hint();
     if (state.local) {
       const fresh = first ? null : state.received.find((i) => !seen.has(i.id));
@@ -704,12 +750,12 @@ async function refresh() {
     $("badge").textContent = waiting.filter((i) => !i.taken).length;
     $("badge").hidden = $("badge").textContent === "0";
     draw("waiting", waiting, () => waiting.map((i) =>
-      row({ ...i, peerId: i.peer }, `${pretty(device(i.peer)?.name ?? "telefon")} · ${i.taken ? "alındı" : "bekliyor"}`, [iconButton(i.taken ? "trash" : "undo", i.taken ? "Listeden kaldır" : "Geri al", () => removeItem(i))])));
+      row({ ...i, peerId: i.peer }, `${pretty(device(i.peer)?.name ?? t("telefon"))} · ${t(i.taken ? "alındı" : "bekliyor")}`, [iconButton(i.taken ? "trash" : "undo", t(i.taken ? "Listeden kaldır" : "Geri al"), () => removeItem(i))])));
     if (PANEL) Island.pose();
     first = false;
     setupPush();
   } catch (e) {
-    $("hint").textContent = e instanceof TypeError ? "Bilgisayara ulaşılamıyor. Tailscale açık mı?" : e.message;
+    $("hint").textContent = e instanceof TypeError ? t("Bilgisayara ulaşılamıyor. Tailscale açık mı?") : e.message;
   } finally {
     refreshing = false;
   }
@@ -729,13 +775,14 @@ $("folder-open").onclick = () => act("/api/folder/open");
 const ACCENTS = { Mavi: "#0a84ff", Mor: "#8e5cf7", Pembe: "#f0427d", Turuncu: "#f5820b", Yeşil: "#22a559", Turkuaz: "#1297ab", Grafit: "#6e6e78" };
 
 function renderSettings() {
-  $("folder").value = state.settings.folder;
+  $("folder").textContent = $("folder").title = state.settings.folder;
   $("copy-text").checked = state.settings.copy_text;
-  $("address").textContent = state.address ?? "";
-  $("address-group").hidden = !state.address;
+  $("autostart").checked = state.autostart;
+  $("add-open").disabled = !state.address;
+  $("version").textContent = `FileDrop ${state.version}`;
   $("settings-error").textContent = "";
   $("accents").replaceChildren(...Object.entries(ACCENTS).map(([name, c]) => {
-    const b = el("button", { title: name, ariaLabel: name, ariaPressed: String(c === state.settings.accent), onclick: () => save({ accent: c }) });
+    const b = el("button", { title: t(name), ariaLabel: t(name), ariaPressed: String(c === state.settings.accent), onclick: () => save({ accent: c }) });
     b.style.setProperty("--c", c);
     return b;
   }));
@@ -750,13 +797,42 @@ async function save(change) {
     renderSettings();
   } catch (e) { $("settings-error").textContent = e.message; }
 }
-$("settings-open").onclick = () => { if (state?.settings) { renderSettings(); view("settings"); } };
-$("settings-close").onclick = () => view("home");
-$("folder").onchange = () => save({ folder: $("folder").value.trim() });
+function openSettings() {
+  if (!state?.settings) return;
+  chosen = true;
+  renderSettings();
+  view("settings");
+}
+$("settings-open").onclick = openSettings;
+$("settings-close").onclick = goBack;
+$("add-open").onclick = () => { renderAdd("Geri"); view("add"); };
+$("folder-pick").onclick = async () => {
+  $("folder-pick").disabled = true;
+  hold("klasör", true); // Seçici açıkken panel yerinde kalır.
+  try {
+    const { folder } = await api("/api/folder/pick", { method: "POST" });
+    if (folder) await save({ folder });
+  } catch (e) { $("settings-error").textContent = e.message; }
+  $("folder-pick").disabled = false;
+  hold("klasör", false);
+};
+$("autostart").onchange = async () => {
+  const on = $("autostart").checked;
+  try { await api("/api/autostart", { json: { on } }); state.autostart = on; $("settings-error").textContent = ""; }
+  catch (e) { $("autostart").checked = !on; $("settings-error").textContent = e.message; }
+};
 $("copy-text").onchange = () => save({ copy_text: $("copy-text").checked });
 $("address-copy").onclick = (e) => copy(state.address, e.target);
 
-/* ---------- Telefon bildirimi ---------- */
+/* ---------- Telefon: ana ekrana ekleme ve bildirim ---------- */
+
+$("inbox-empty").append(...(PANEL ? [t("Dosyayı bir cihazın üstüne bırak ya da cihaza tıkla.")]
+  : [el("b", { textContent: t("Henüz bir şey gelmedi") }), el("p", { className: "meta", textContent: t("Bilgisayardan gönderdiklerin burada açılır.") })]));
+
+// iPad kendini Mac diye tanıtır.
+const APPLE = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+$("install").hidden = PANEL || !APPLE || !!navigator.standalone || !!localStorage.getItem("install-closed");
+$("install-close").onclick = () => { localStorage.setItem("install-closed", "1"); $("install").hidden = true; };
 
 let pushChecked = false;
 async function setupPush() {
@@ -785,7 +861,7 @@ $("push-on").onclick = async () => {
   try {
     if ((await Notification.requestPermission()) === "granted") await subscribe();
     $("push-on").hidden = true;
-  } catch (e) { notify(`Bildirim açılamadı: ${e.message}`); }
+  } catch (e) { notify(t("Bildirim açılamadı: {0}", e.message)); }
 };
 
 document.addEventListener("visibilitychange", () => document.hidden || !shown || refresh());

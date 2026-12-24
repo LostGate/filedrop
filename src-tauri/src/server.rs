@@ -1,6 +1,6 @@
 //! Tek HTTP sunucusu: hem bu bilgisayardaki pencere hem diğer cihazlar kullanır.
 //! Yalnızca 127.0.0.1'i dinler; dışarıdan gelen her istek `tailscale serve` üzerinden geçer.
-use crate::net::{Device, Net, Tailnet, LOCAL_PORT, PUBLIC_PORT};
+use crate::net::{self, Device, Net, Tailnet, LOCAL_PORT, PUBLIC_PORT};
 use crate::store::{now, place, safe_name, Item, Settings, Store, Subscription};
 use crate::panel::Panel;
 use crate::{push, send};
@@ -26,6 +26,12 @@ pub struct App {
     pub panel: Panel,
     /// Bir dosya veya metin geldiğinde çağrılır (bildirim, pano).
     pub on_receive: Box<dyn Fn(&Item, &Settings) + Send + Sync>,
+    /// Tailscale'in istediği iznin adresi; izin verilince boşalır.
+    pub consent: std::sync::Mutex<Option<String>>,
+    /// Windows ile başlama ayarını okur, değer verilirse önce değiştirir.
+    pub autostart: Box<dyn Fn(Option<bool>) -> bool + Send + Sync>,
+    /// Klasör seçme penceresi; vazgeçilirse `None`.
+    pub pick_folder: Box<dyn Fn(PathBuf) -> oneshot::Receiver<Option<PathBuf>> + Send + Sync>,
     /// Dosyayı farenin ucuna verir; bırakılınca sonucu bildirir.
     pub drag_out: Box<dyn Fn(PathBuf) -> oneshot::Receiver<Result<bool, String>> + Send + Sync>,
 }
@@ -66,6 +72,7 @@ pub fn router(app: Shared) -> Router {
     Router::new()
         .route("/", get(|| asset("text/html; charset=utf-8", include_bytes!("../../ui/index.html"))))
         .route("/app.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/app.js"))))
+        .route("/i18n.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/i18n.js"))))
         .route("/icons.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/icons.js"))))
         .route("/island.js", get(|| asset("text/javascript; charset=utf-8", include_bytes!("../../ui/island.js"))))
         .route("/style.css", get(|| asset("text/css; charset=utf-8", include_bytes!("../../ui/style.css"))))
@@ -96,6 +103,10 @@ pub fn router(app: Shared) -> Router {
         .route("/api/received/{id}/file", get(received_file))
         .route("/api/received/{id}/drag", post(received_drag))
         .route("/api/folder/open", post(folder_open))
+        .route("/api/folder/pick", post(folder_pick))
+        .route("/api/autostart", post(autostart))
+        .route("/api/setup", post(setup_step))
+        .route("/api/qr", get(qr))
         .route("/api/panel", post(panel))
         .route("/api/settings", post(settings))
         .layer(DefaultBodyLimit::disable())
@@ -188,6 +199,16 @@ fn local(c: &Caller) -> Res<()> {
     }
 }
 
+/// Kullanılabilmesi için eksik olan adım.
+fn setup(app: &App, tailnet: bool) -> &'static str {
+    match (tailnet, app.consent.lock().unwrap().is_some()) {
+        (true, false) => "ready",
+        (true, true) => "consent",
+        _ if net::installed() => "off",
+        _ => "missing",
+    }
+}
+
 async fn state(State(app): State<Shared>, Extension(caller): Extension<Caller>) -> Json<Value> {
     app.store.expire();
     let t = app.net.get().await;
@@ -204,6 +225,7 @@ async fn state(State(app): State<Shared>, Extension(caller): Extension<Caller>) 
                    "online": d.online || is_me, "url": if d.is_phone() { None } else { Some(d.url()) }})
         })
         .collect();
+    let (setup, starts) = if is_local { (Some(setup(&app, t.is_some())), Some((app.autostart)(None))) } else { (None, None) };
     let me = match &caller {
         Caller::Local => t.as_ref().map(|t| t.me.name.clone()),
         Caller::Device(d) => Some(d.name.clone()),
@@ -213,6 +235,9 @@ async fn state(State(app): State<Shared>, Extension(caller): Extension<Caller>) 
             "local": is_local,
             "me": me,
             "tailscale": t.is_some(),
+            "setup": setup,
+            "autostart": starts,
+            "version": env!("CARGO_PKG_VERSION"),
             "address": t.as_ref().map(|t| t.me.url()),
             "devices": devices,
             "accent": d.settings.accent,
@@ -603,6 +628,54 @@ async fn folder_open(State(app): State<Shared>, Extension(c): Extension<Caller>)
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Seçilen klasörü yalnızca bildirir; kaydetmek `settings`in işi.
+async fn folder_pick(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Json<Value>> {
+    local(&c)?;
+    let start = app.store.read(|d| d.settings.folder.clone());
+    let picked = (app.pick_folder)(start).await.unwrap_or(None);
+    Ok(Json(json!({ "folder": picked })))
+}
+
+#[derive(Deserialize)]
+struct Switch {
+    on: bool,
+}
+
+async fn autostart(State(app): State<Shared>, Extension(c): Extension<Caller>, Json(b): Json<Switch>) -> Res<Json<Value>> {
+    local(&c)?;
+    if (app.autostart)(Some(b.on)) != b.on {
+        return Err(bad("Windows bu ayarı değiştirmeye izin vermedi"));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Eksik adımı başlatır. Ne açılacağına sayfa değil, bu bilgisayarın durumu karar verir.
+async fn setup_step(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Json<Value>> {
+    local(&c)?;
+    let on = app.net.get().await.is_some();
+    match setup(&app, on) {
+        "missing" => send::open("https://tailscale.com/download/windows"),
+        "off" if !net::launch() => return Err(bad("Tailscale açılamadı. Başlat menüsünden aç")),
+        "consent" => {
+            let link = app.consent.lock().unwrap().clone();
+            link.into_iter().for_each(send::open);
+        }
+        _ => {}
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Telefonun kamerasıyla okutulan adres.
+async fn qr(State(app): State<Shared>, Extension(c): Extension<Caller>) -> Res<Response> {
+    local(&c)?;
+    let t = app.net.get().await.ok_or_else(|| bad("Tailscale çalışmıyor"))?;
+    let code = qrcodegen::QrCode::encode_text(&t.me.url(), qrcodegen::QrCodeEcc::Medium).map_err(|_| bad("Kod oluşturulamadı"))?;
+    let n = code.size();
+    let dots: String = (0..n * n).filter(|i| code.get_module(i % n, i / n)).map(|i| format!("M{} {}h1v1h-1z", i % n, i / n)).collect();
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges"><path d="{dots}"/></svg>"#);
+    Ok(([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "no-store")], svg).into_response())
+}
+
 #[derive(Deserialize)]
 struct PanelBody {
     hold: Option<bool>,
@@ -673,6 +746,13 @@ mod tests {
             store,
             http: reqwest::Client::new(),
             panel: Default::default(),
+            consent: Default::default(),
+            autostart: Box::new(|on| on.unwrap_or(true)),
+            pick_folder: Box::new(|p| {
+                let (tx, rx) = oneshot::channel();
+                let _ = tx.send(Some(p.join("yeni")));
+                rx
+            }),
             on_receive: Box::new(move |i, _| s.lock().unwrap().push(i.name.clone())),
             drag_out: Box::new(|p| {
                 let (tx, rx) = oneshot::channel();
@@ -694,6 +774,29 @@ mod tests {
         let res = router(t.app.clone()).oneshot(r.unwrap()).await.unwrap();
         let s = res.status();
         (s, axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap().to_vec())
+    }
+
+    #[tokio::test]
+    async fn setup_helpers_are_for_this_computer_only() {
+        let t = setup();
+        let e = Body::empty;
+        let turn = |r: axum::http::request::Builder| r.header("content-type", "application/json").body(Body::from(r#"{"on":false}"#));
+        for (method, uri) in [("GET", "/api/qr"), ("POST", "/api/setup"), ("POST", "/api/folder/pick")] {
+            assert_eq!(call(&t, remote(method, uri, "100.0.0.2").body(e())).await.0, 403, "{uri}");
+        }
+        assert_eq!(call(&t, turn(remote("POST", "/api/autostart", "100.0.0.2"))).await.0, 403);
+        assert_eq!(call(&t, turn(here("POST", "/api/autostart"))).await.0, 200);
+
+        let (ok, svg) = call(&t, here("GET", "/api/qr").body(e())).await;
+        assert!(ok == 200 && svg.starts_with(b"<svg"));
+        let picked: Value = serde_json::from_slice(&call(&t, here("POST", "/api/folder/pick").body(e())).await.1).unwrap();
+        assert!(picked["folder"].as_str().unwrap().ends_with("yeni"));
+
+        let see = |v: Vec<u8>| serde_json::from_slice::<Value>(&v).unwrap();
+        assert_eq!(see(call(&t, here("GET", "/api/state").body(e())).await.1)["setup"], "ready");
+        *t.app.consent.lock().unwrap() = Some("https://login.tailscale.com/f/serve".into());
+        assert_eq!(see(call(&t, here("GET", "/api/state").body(e())).await.1)["setup"], "consent");
+        assert!(see(call(&t, remote("GET", "/api/state", "100.0.0.2").body(e())).await.1)["setup"].is_null());
     }
 
     #[tokio::test]

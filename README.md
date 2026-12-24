@@ -8,16 +8,18 @@ Cihazları Tailscale'den tanır. Bu yüzden eşleştirme kodu yoktur, aynı Wi-F
 
 ### Windows
 
-1. Tailscale kurulu ve açık olsun.
-2. [Releases](../../releases) sayfasından `Aktar_x.y.z_x64-setup.exe` dosyasını indirip kur. İmzasız olduğu için SmartScreen uyarırsa "Ek bilgi > Yine de çalıştır" de.
+1. [Releases](../../releases) sayfasından `FileDrop_x.y.z_x64-setup.exe` dosyasını indirip kur. İmzasız olduğu için SmartScreen uyarırsa "Ek bilgi > Yine de çalıştır" de.
 
-İlk açılışta Windows ile başlamaya ayarlanır. Tepsi simgesinin menüsünden kapatılabilir.
+2. FileDrop'u aç. Tailscale kurulu değilse, kapalıysa ya da hesabında izin gerekiyorsa panel ne yapılacağını söyler.
+
+İlk açılışta Windows ile başlamaya ayarlanır. Ayarlar'dan kapatılabilir. Dil, Windows'un ve telefonun diline göre Türkçe ya da İngilizce olur.
 
 ### iPhone
 
-1. Tailscale açıkken Safari'de bilgisayarın adresini aç. Adres, bilgisayardaki FileDrop'da Ayarlar'ın altında yazar.
-2. Paylaş > Ana Ekrana Ekle.
-3. Ana ekrandan aç ve "Bir şey gelince bildirim al" düğmesine dokun.
+1. Telefona Tailscale kur, aynı hesapla gir.
+2. Bilgisayarda FileDrop > Ayarlar > Telefon ekle'deki kodu kamerayla okut.
+3. Paylaş > Ana Ekrana Ekle.
+4. Ana ekrandan aç ve "Bir şey gelince bildirim al" düğmesine dokun.
 
 ### iPhone paylaş menüsü (isteğe bağlı)
 
@@ -52,9 +54,12 @@ Klasör gönderilemez, önce zip yapılmalıdır.
 | `src-tauri/src/send.rs` | Gezgin'in Gönder menüsü |
 | `src-tauri/src/push.rs` | iPhone bildirimi |
 | `src-tauri/src/store.rs` | Ayarlar ve listeler |
+| `src-tauri/src/pick.rs` | Klasör seçme penceresi |
+| `src-tauri/src/lang.rs` | Tepsi ve bildirim yazılarının dili |
 | `src-tauri/src/panel.rs` | Köşe paneli: ne zaman açılıp kapanacağı |
 | `src-tauri/src/main.rs` | Tepsi, Windows bildirimleri, başlatma |
 | `ui/island.js` | Bilgisayardaki adanın hareketi: yaylar, su yüzeyi, sahneler |
+| `ui/i18n.js` | Diller. Yeni dil buradaki sözlüğe eklenir |
 | `ui/icons.js` | Cihaz ve dosya çizimleri |
 | `ui/pdf/` | PDF gösterici: pdf.js 4.10.38 (Apache-2.0), değiştirilmeden |
 | `ui/` | Arayüz. Bilgisayar ve telefon aynı dosyaları kullanır, derleme adımı yoktur |

@@ -143,7 +143,7 @@ const Island = (() => {
   const outer = (id) => { const e = $(id); return e.hidden ? 0 : e.offsetHeight; };
   /** Sahnenin hedefini hesaplar; yaylar oraya kendileri gider. */
   function pose() {
-    const now = !shown ? "shut" : pointer ? "drag" : job ? "send" : !$("settings").hidden ? "settings" : document.body.classList.contains("staging") ? "pick" : "idle";
+    const now = !shown ? "shut" : pointer ? "drag" : job ? "send" : $("home").hidden ? "settings" : document.body.classList.contains("staging") ? "pick" : "idle";
     const changed = now !== scene;
     scene = now;
     panel.dataset.scene = now;
@@ -156,10 +156,10 @@ const Island = (() => {
     const first = document.querySelector("#inbox .item");
     const all = $("lists").classList.contains("all");
     const size = {
-      idle: [400, 134 + outer("notice") + outer("tools") + (all ? outer("lists") : first ? first.offsetHeight + 4 : 0) + 14],
+      idle: [400, 134 + outer("notice") + outer("tools") + (all ? outer("lists") : first ? first.offsetHeight + 4 : outer("inbox-empty") + 4) + 14],
       drag: [440, 176],
       send: [336, 84],
-      settings: [400, outer("settings")],
+      settings: [400, outer("settings") + outer("add") + outer("setup")], // Yalnızca biri açıktır
     }[now === "pick" ? "idle" : now];
     drop.to(0, 0.36, 0.82);
     w.to(size[0], 0.4, 0.8);

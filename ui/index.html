@@ -19,6 +19,13 @@
   <div id="content">
     <div id="home" class="view">
       <h1>FileDrop</h1>
+      <div id="install" class="card" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.500V3M6.800 6L10 2.800 13.200 6M7 8.500H5.500A1.500 1.500 0 0 0 4 10v5.500A1.500 1.500 0 0 0 5.500 17h9a1.500 1.500 0 0 0 1.500-1.500V10a1.500 1.500 0 0 0-1.500-1.500H13"/></svg>
+        <div><b>Ana ekrana ekle</b><p class="meta">Paylaş'a, sonra Ana Ekrana Ekle'ye dokun. Bildirimler ancak böyle gelir.</p></div>
+        <button id="install-close" class="round small" aria-label="Kapat">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+        </button>
+      </div>
       <div id="top">
         <ul id="devices" aria-label="Cihazlar"></ul>
         <p id="hint" role="status"></p>
@@ -46,7 +53,7 @@
         <section>
           <div class="head"><h2>Gelenler</h2><button id="folder-open" class="round small" aria-label="Klasörü aç" title="Klasörü aç" hidden></button></div>
           <ul id="inbox"></ul>
-          <p id="inbox-empty" hidden></p>
+          <div id="inbox-empty" hidden></div>
           <button id="clear" class="link" hidden>Listeyi temizle</button>
         </section>
         <section id="waiting-section" hidden>
@@ -57,6 +64,32 @@
       </div>
     </div>
 
+    <div id="setup" class="view" hidden>
+      <h2 id="setup-title"></h2>
+      <p id="setup-text" class="meta"></p>
+      <button id="setup-go" class="pill solid"></button>
+      <p id="setup-error" role="alert"></p>
+    </div>
+
+    <div id="add" class="view" hidden>
+      <header>
+        <button id="add-close" class="link back"></button>
+        <h2>Telefon ekle</h2>
+      </header>
+      <div id="guide">
+        <ol>
+          <li>Telefona Tailscale kur, aynı hesapla gir.</li>
+          <li>Kamerayla bu kodu okut.</li>
+          <li>Paylaş menüsünden Ana Ekrana Ekle'ye dokun.</li>
+        </ol>
+        <img id="qr" alt="Telefonda açılacak adresin kodu">
+      </div>
+      <div class="group">
+        <div class="line"><code id="address"></code><button id="address-copy" class="link">Kopyala</button></div>
+      </div>
+      <p class="meta note">Başka bir Windows bilgisayar için oraya da FileDrop kur.</p>
+    </div>
+
     <div id="settings" class="view" hidden>
       <header>
         <button id="settings-close" class="link back">
@@ -65,21 +98,24 @@
         <h2>Ayarlar</h2>
       </header>
       <div class="group">
-        <label class="field">Gelen dosyaların klasörü
-          <input id="folder" spellcheck="false" autocomplete="off">
-        </label>
+        <div class="line"><div class="grow">Gelen dosyaların klasörü<div id="folder" class="meta"></div></div>
+          <button id="folder-pick" class="link">Değiştir</button>
+        </div>
         <label class="line">Gelen metni panoya kopyala
           <input id="copy-text" type="checkbox" role="switch">
+        </label>
+        <label class="line">Windows ile başlat
+          <input id="autostart" type="checkbox" role="switch">
         </label>
       </div>
       <p id="settings-error" role="alert"></p>
       <div class="group">
         <div class="field"><span id="accent-label">Renk</span><div id="accents" role="group" aria-labelledby="accent-label"></div></div>
       </div>
-      <div class="group" id="address-group">
-        <div class="field">Telefonda açılacak adres<code id="address"></code></div>
-        <button id="address-copy" class="line link">Adresi kopyala</button>
+      <div class="group">
+        <button id="add-open" class="line">Telefon ekle<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
       </div>
+      <p id="version" class="meta note"></p>
     </div>
   </div>
 </div>
@@ -92,6 +128,7 @@
   <button id="peek-close" class="link">Kapat</button>
 </dialog>
 <input id="picker" type="file" multiple hidden>
+<script src="/i18n.js"></script>
 <script src="/icons.js"></script>
 <script src="/island.js"></script>
 <script src="/app.js"></script>

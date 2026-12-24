@@ -1,4 +1,5 @@
 //! Sağ tık > Gönder menüsü ve Windows'a dokunan küçük işler.
+use crate::lang::say;
 use crate::net::{Device, LOCAL_PORT};
 use crate::push;
 use crate::server::{enqueue_stream, Shared};
@@ -13,8 +14,8 @@ pub fn parse_args(args: &[String]) -> Option<(String, Vec<PathBuf>)> {
 }
 
 pub async fn send_files(app: &Shared, to: &str, files: Vec<PathBuf>) -> Result<String, String> {
-    let t = app.net.get().await.ok_or("Tailscale çalışmıyor")?;
-    let device = t.by_id(to).ok_or("Cihaz bulunamadı")?;
+    let t = app.net.get().await.ok_or(say("Tailscale çalışmıyor", "Tailscale is not running"))?;
+    let device = t.by_id(to).ok_or(say("Cihaz bulunamadı", "Device not found"))?;
     let total = files.len();
     let mut failed = vec![];
     for f in &files {
@@ -23,16 +24,16 @@ pub async fn send_files(app: &Shared, to: &str, files: Vec<PathBuf>) -> Result<S
         }
     }
     if failed.is_empty() {
-        Ok(format!("{total} dosya {} cihazına gönderildi", device.name))
+        Ok(say(format!("{total} dosya {} cihazına gönderildi", device.name), format!("{total} file(s) sent to {}", device.name)))
     } else {
-        Err(format!("{}/{total} gönderilemedi. {}", failed.len(), failed.join(", ")))
+        Err(format!("{}/{total} {}. {}", failed.len(), say("gönderilemedi", "not sent"), failed.join(", ")))
     }
 }
 
 async fn send_one(app: &Shared, to: &Device, me: &str, path: &Path) -> Result<(), String> {
     let file = tokio::fs::File::open(path).await;
     if path.is_dir() {
-        return Err("klasör gönderilemiyor, önce zip yap".into());
+        return Err(say("klasör gönderilemiyor, önce zip yap", "folders can't be sent, zip it first").into());
     }
     let file = file.map_err(|e| e.to_string())?;
     let size = file.metadata().await.map_err(|e| e.to_string())?.len();
@@ -50,11 +51,11 @@ async fn send_one(app: &Shared, to: &Device, me: &str, path: &Path) -> Result<()
         .body(reqwest::Body::wrap_stream(stream))
         .send()
         .await
-        .map_err(|_| "karşı tarafta FileDrop açık değil".to_string())?;
+        .map_err(|_| say("karşı tarafta FileDrop açık değil", "FileDrop isn't running there").to_string())?;
     if res.status().is_success() {
         return Ok(());
     }
-    let fallback = format!("hata {}", res.status().as_u16());
+    let fallback = format!("{} {}", say("hata", "error"), res.status().as_u16());
     let body: serde_json::Value = res.json().await.unwrap_or_default();
     Err(body["error"].as_str().map(Into::into).unwrap_or(fallback))
 }
