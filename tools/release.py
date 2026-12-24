@@ -45,5 +45,7 @@ print("ready:", setup)
 
 if "--publish" in sys.argv:
     notes = sys.argv[sys.argv.index("--publish") + 1]
+    subprocess.run(["git", "tag", f"v{version}"], cwd=ROOT, check=True)
+    subprocess.run(["git", "push", "origin", f"v{version}"], cwd=ROOT, check=True)
     subprocess.run(["gh", "release", "create", f"v{version}", str(setup), str(latest), "--repo", REPO,
-                    "--title", f"FileDrop {version}", "--notes-file", notes, "--target", "main"], cwd=ROOT, check=True)
+                    "--title", f"FileDrop {version}", "--notes-file", notes, "--verify-tag"], cwd=ROOT, check=True)
